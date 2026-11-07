@@ -1,5 +1,5 @@
 import { Form, NavLink, Outlet, redirect, useSearchParams, type LoaderFunctionArgs } from 'react-router'
-import { ChartLine, LayoutList, LogOut, Users } from 'lucide-react'
+import { ChartLine, LayoutList, LogOut, Table2, Users } from 'lucide-react'
 import { getToken } from '../lib/backend.server'
 import { Button } from '../components/ui'
 
@@ -45,6 +45,9 @@ export default function Shell() {
         </NavLink>
         <NavLink to={`/murid${qs}`} className={navClass}>
           <Users className="h-4 w-4" aria-hidden /> Daftar murid
+        </NavLink>
+        <NavLink to={`/nilai${qs}`} className={navClass}>
+          <Table2 className="h-4 w-4" aria-hidden /> Rekap nilai
         </NavLink>
         <NavLink to={`/laporan${qs}`} className={navClass}>
           <ChartLine className="h-4 w-4" aria-hidden /> Laporan

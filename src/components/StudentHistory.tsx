@@ -24,8 +24,17 @@ export function StudentHistory({ id, onClose }: { id: number; onClose: () => voi
   const error = load.state === 'error' ? load.error.message : ''
   const closeRef = useRef<HTMLButtonElement>(null)
 
+  // Sekali saat dibuka: ingat elemen pembuka, pindahkan fokus ke laci, dan kembalikan fokus saat ditutup.
+  // Terpisah dari efek tombol karena onClose bisa berganti identitas di tiap render induk.
   useEffect(() => {
+    const opener = document.activeElement
     closeRef.current?.focus()
+    return () => {
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus()
+    }
+  }, [])
+
+  useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)

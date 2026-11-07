@@ -4,11 +4,12 @@ import { ArrowLeft } from 'lucide-react'
 import type { FindingResponse } from '../lib/api'
 import { apiGet } from '../lib/backend.server'
 import { EvidenceGrid } from '../components/EvidenceGrid'
+import { RecommendationCard, TierGuides } from '../components/Recommendation'
 import { StudentHistory } from '../components/StudentHistory'
 import { StudentTable } from '../components/StudentTable'
 import type { StudentRow } from '../components/StudentTable'
 import { Badge, Card } from '../components/ui'
-import { columnMeta, patternLabel } from '../lib/labels'
+import { columnMeta, patternLabel, tierRule } from '../lib/labels'
 
 export async function loader({ request, params }: LoaderFunctionArgs) {
   const run = new URL(request.url).searchParams.get('run')
@@ -31,13 +32,21 @@ export default function Finding() {
     if (!res) return out
     const ev = res.evidence
     if (ev.students) {
-      out.behindRows = ev.students.map((s) => ({
-        id: s.id,
-        name: s.name,
-        className: ev.class_name ?? '',
-        detail: `di ${s.scopes.join(', ')}`,
-        behind: true,
-      }))
+      const tiers = res.student_tiers ?? {}
+      const profiles = res.student_profiles ?? {}
+      out.behindRows = ev.students
+        .map((s) => ({
+          id: s.id,
+          name: s.name,
+          className: ev.class_name ?? '',
+          detail: `di ${s.scopes.join(', ')}`,
+          behind: true,
+          // Murid tanpa tier (tier 0) tidak diberi badge tier.
+          tier: tiers[String(s.id)] || undefined,
+          profile: profiles[String(s.id)],
+        }))
+        // Tier tertinggi lebih dulu supaya yang butuh pendampingan guru terbaca pertama.
+        .sort((a, b) => (b.tier ?? 0) - (a.tier ?? 0) || a.name.localeCompare(b.name, 'id'))
       return out
     }
     const affected = new Set(ev.affected_class_ids ?? [])
@@ -126,6 +135,8 @@ export default function Finding() {
         </p>
       </Card>
 
+      {res.recommendation && <RecommendationCard rec={res.recommendation} />}
+
       {evidence.classes && evidence.classes.length > 0 && (
         <Card>
           <h2 className="mb-2 text-base font-extrabold text-navy-900">Perbandingan kelas</h2>
@@ -162,8 +173,19 @@ export default function Finding() {
         {canShowAll && mode === 'all' && (
           <p className="mb-2 text-xs text-muted">Seluruh murid yang punya penilaian pada {evidence.scope?.name ?? 'program'} di kelas yang dibandingkan.</p>
         )}
-        <StudentTable rows={rows} onOpen={setOpenStudent} />
+        <StudentTable rows={rows} onOpen={setOpenStudent} profileMin={res.reference?.profile_min} isSD={finding.unit === 'SD'} />
       </Card>
+
+      {finding.column === 'murid' && finding.unit === 'SD' && (
+        <TierGuides
+          guides={res.tier_guides}
+          intro={
+            res.reference
+              ? `Tier tiap murid adalah usulan dari mapel akademik GK: Tier 1 ${tierRule(res.reference.tier2_min_scopes).tier1}, Tier 2+ ${tierRule(res.reference.tier2_min_scopes).tier2}. Murid yang tertinggal hanya di area rubrik (termasuk Adab) tidak diberi tier. Wali kelas menetapkan tier akhirnya.`
+              : 'Tier tiap murid adalah usulan dari mapel akademik GK. Wali kelas menetapkan tier akhirnya.'
+          }
+        />
+      )}
 
       {openStudent != null && <StudentHistory key={openStudent} id={openStudent} onClose={() => setOpenStudent(null)} />}
     </div>

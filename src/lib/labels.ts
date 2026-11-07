@@ -1,4 +1,4 @@
-import type { ClassCell, Component, ColumnKey } from './api'
+import type { ClassCell, Component, ColumnKey, FinalGrade, ProfileMin, Ratio } from './api'
 
 export const columnMeta: Record<ColumnKey, { title: string; hint: string; action: string }> = {
   program: {
@@ -103,4 +103,104 @@ export function pointsDiff(cur?: number, prev?: number): string {
 export function pointsDelta(cur?: number, prev?: number): number {
   if (cur == null || prev == null) return 0
   return Math.round(cur * 100) - Math.round(prev * 100)
+}
+
+// Tier murid (rapat 26 Okt 2026). Definisi final disusun Ms Mufi; dashboard hanya mengusulkan dari data.
+// Tier 2 berarti "Tier 2+". Tier 3 tidak pernah dari data: hanya panduannya yang tampil, sebagai acuan wali kelas.
+export type TierKey = 1 | 2 | 3
+export const tierMeta: Record<TierKey, { label: string; meaning: string; tone: 'danger' | 'warn' | 'info' }> = {
+  3: { label: 'Tier 3', meaning: 'Butuh kolaborasi pihak lain', tone: 'danger' },
+  2: { label: 'Tier 2+', meaning: 'Butuh pendampingan guru', tone: 'warn' },
+  1: { label: 'Tier 1', meaning: 'Bisa diselesaikan murid', tone: 'info' },
+}
+
+// Id panduan tier di halaman; badge tier menaut ke sini.
+export const tierGuideId = (t: TierKey) => `panduan-tier-${t}`
+
+// Penjelasan ambang tier dari run yang ditampilkan (reference.tier2_min_scopes), bukan angka tetap.
+export function tierRule(tier2Min: number) {
+  return {
+    tier1: tier2Min <= 2 ? 'tertinggal di 1 mapel akademik' : `tertinggal di 1 sampai ${tier2Min - 1} mapel akademik`,
+    tier2: `tertinggal di ${tier2Min} mapel akademik atau lebih`,
+  }
+}
+
+// Kelompok murid yang dipakai kartu dan filter di Daftar murid dan Rekap nilai. "behind" = tertinggal tanpa tier
+// (area rubrik atau Adab saja, atau murid TK); murid bertier selalu masuk tier1/tier2.
+export type StudentGroup = 'tier2' | 'tier1' | 'behind' | 'ok' | 'insufficient'
+export function studentGroup(s: { status: string; tier: number; behind: number }): StudentGroup {
+  if (s.tier === 2) return 'tier2'
+  if (s.tier === 1) return 'tier1'
+  if (s.behind > 0) return 'behind'
+  return s.status === 'insufficient' ? 'insufficient' : 'ok'
+}
+export const groupLabel = (g: StudentGroup, isSD: boolean) =>
+  g === 'tier2'
+    ? tierMeta[2].label
+    : g === 'tier1'
+      ? tierMeta[1].label
+      : g === 'behind'
+        ? isSD
+          ? 'Tertinggal (tanpa tier)'
+          : 'Tertinggal'
+        : g === 'ok'
+          ? 'Di level acuan'
+          : 'Belum cukup data'
+// Urutan tampil: yang butuh perhatian paling besar dulu.
+export const groupRank: Record<StudentGroup, number> = { tier2: 4, tier1: 3, behind: 2, insufficient: 1, ok: 0 }
+
+// Kelompok yang berlaku per unit. SD: Tier 2+, Tier 1, Tertinggal (tanpa tier), Di level acuan, Belum cukup data. TK: tanpa tier.
+const groupsSD: readonly StudentGroup[] = ['tier2', 'tier1', 'behind', 'ok', 'insufficient']
+const groupsTK: readonly StudentGroup[] = ['behind', 'ok', 'insufficient']
+export const groupsFor = (isSD: boolean): readonly StudentGroup[] => (isSD ? groupsSD : groupsTK)
+// Pilihan filter dari unit lain (mis. tier2 sesudah pindah dari SD ke TK) tidak berlaku: halaman tetap terpasang saat unit berubah,
+// jadi tiap halaman menganggap pilihan yang tidak ada di groupsFor(unit) sebagai "semua".
+
+// Pencarian nama: tanpa huruf besar dan tanpa tanda diakritik.
+export const normName = (s: string) => s.toLocaleLowerCase('id').normalize('NFKD').replace(/\p{M}/gu, '')
+
+// Kolom profil belajar. Satuan di header supaya persen terbaca tanpa tooltip. Ambang "n/d" per kolom: hari untuk kehadiran
+// dan ketepatan datang, tugas untuk penyelesaian tugas, pelajaran untuk Adab. "Tugas sudah dinilai" dan Adab hanya untuk SD.
+export type ProfileKey = 'attendance' | 'punctuality' | 'task_completion' | 'adab'
+export type ProfileColumn = { key: ProfileKey; label: string; unit: string; min: keyof ProfileMin; sdOnly: boolean }
+export const profileColumns: ProfileColumn[] = [
+  { key: 'attendance', label: 'Kehadiran', unit: '% hari tercatat', min: 'days', sdOnly: false },
+  { key: 'punctuality', label: 'Tepat waktu', unit: '% kedatangan', min: 'days', sdOnly: false },
+  { key: 'task_completion', label: 'Tugas sudah dinilai', unit: '% tugas jatuh tempo', min: 'tasks', sdOnly: true },
+  { key: 'adab', label: 'Adab', unit: '% pelajaran di level acuan', min: 'lessons', sdOnly: true },
+]
+export const profileColumnsFor = (isSD: boolean) => profileColumns.filter((c) => isSD || !c.sdOnly)
+// Ambang bawaan bila backend belum mengirim reference.profile_min (sama dengan config/rules.yaml).
+export const defaultProfileMin: ProfileMin = { days: 10, tasks: 5, lessons: 2 }
+
+// Rasio profil belajar: persen bila penyebutnya cukup (>= ambang), selain itu "n/d" dengan pembilang/penyebut di detail.
+export function ratioView(r: Ratio | undefined, min: number): { text: string; detail?: string } {
+  if (!r || r.den <= 0) return { text: '–' }
+  const detail = `${r.num}/${r.den}`
+  return r.den < min ? { text: 'n/d', detail } : { text: `${Math.round((r.num / r.den) * 100)}%`, detail }
+}
+
+// Keputusan tuntas dicetak GK (kkmStatus); dashboard tidak menghitung ulang. Nilai asli dari GK hanya "pass" dan "fail"
+// (dicek 2026-11-06). Nilai lain tidak ditebak artinya: ditampilkan apa adanya.
+export function kkmDecision(status?: string): string {
+  if (!status) return ''
+  const s = status.toLowerCase()
+  if (s === 'pass') return 'tuntas (GK)'
+  if (s === 'fail') return 'tidak tuntas (GK)'
+  return `${status} (GK)`
+}
+
+export type FinalGradeView = { state: 'none' | 'pending' | 'empty' | 'final'; score?: string; letter?: string; decision?: string }
+// Keadaan baris "Nilai akhir (GK)": tidak ada, belum final, selesai tetapi kosong (data asli: sekitar 15% baris done tanpa skor,
+// huruf, dan keputusan), atau final (skor dan/atau huruf, dengan atau tanpa keputusan).
+export function finalGradeView(g?: FinalGrade): FinalGradeView {
+  if (!g) return { state: 'none' }
+  if (!g.final) return { state: 'pending' }
+  if (g.score == null && !g.letter) return { state: 'empty' }
+  return {
+    state: 'final',
+    score: g.score == null ? undefined : new Intl.NumberFormat('id-ID', { maximumFractionDigits: 1 }).format(g.score),
+    letter: g.letter || undefined,
+    decision: kkmDecision(g.kkm_status) || undefined,
+  }
 }

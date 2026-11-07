@@ -1,36 +1,17 @@
 import { useMemo, useState } from 'react'
 import { useLoaderData, useNavigation, type LoaderFunctionArgs } from 'react-router'
 import { History, Search } from 'lucide-react'
-import type { StudentListResponse, StudentStatus } from '../lib/api'
-import { apiGet, periodContext, toFailure } from '../lib/backend.server'
+import { studentListLoader } from '../lib/studentList.server'
 import { useAutoRefresh } from '../lib/useAutoRefresh'
+import { groupLabel, groupsFor, normName, studentGroup, tierRule, type StudentGroup } from '../lib/labels'
+import { GroupBadge, TierGuides } from '../components/Recommendation'
 import { Select } from '../components/Select'
 import { StudentHistory } from '../components/StudentHistory'
 import { UnitPeriodBar } from '../components/UnitPeriodBar'
-import { Badge } from '../components/ui'
 
-export async function loader({ request }: LoaderFunctionArgs) {
-  const ctx = await periodContext(request)
-  if (!ctx.ok) return { periods: null, error: ctx.failure }
-  const list = await apiGet<StudentListResponse>(request, `/api/students?unit=${encodeURIComponent(ctx.unit)}&period=${encodeURIComponent(ctx.period)}`)
-  return {
-    periods: ctx.periods,
-    unit: ctx.unit,
-    period: ctx.period,
-    list: list.ok ? list.data : null,
-    error: list.ok ? null : toFailure(list.error),
-  }
-}
+export const loader = (args: LoaderFunctionArgs) => studentListLoader(args)
 
-const STATUS_LABEL: Record<StudentStatus, string> = {
-  behind: 'Tertinggal',
-  watch: 'Perlu dipantau',
-  ok: 'Di level acuan',
-  insufficient: 'Belum cukup data',
-}
-const STATUS_TONE = { behind: 'danger', watch: 'warn', ok: 'ok', insufficient: 'neutral' } as const
-type Filter = 'all' | StudentStatus
-const norm = (s: string) => s.toLocaleLowerCase('id').normalize('NFKD').replace(/\p{M}/gu, '')
+type Filter = 'all' | StudentGroup
 
 export default function Murid() {
   const data = useLoaderData<typeof loader>()
@@ -42,13 +23,16 @@ export default function Murid() {
   const [openStudent, setOpenStudent] = useState<number | null>(null)
 
   const list = data.periods ? data.list : null
+  const isSD = list?.unit === 'SD'
+  const groups = groupsFor(!!isSD)
+  const activeFilter: Filter = filter !== 'all' && !groups.includes(filter) ? 'all' : filter
   const shown = useMemo(() => {
     if (!list) return []
-    const q = norm(query.trim())
+    const q = normName(query.trim())
     return list.students.filter(
-      (s) => (filter === 'all' || s.status === filter) && (!className || s.class === className) && (!q || norm(s.name).includes(q)),
+      (s) => (activeFilter === 'all' || studentGroup(s) === activeFilter) && (!className || s.class === className) && (!q || normName(s.name).includes(q)),
     )
-  }, [list, filter, className, query])
+  }, [list, activeFilter, className, query])
 
   if (!data.periods) {
     return (
@@ -60,15 +44,11 @@ export default function Murid() {
     )
   }
 
+  const countOf = (g: StudentGroup) => (list ? list.students.filter((s) => studentGroup(s) === g).length : 0)
   const cards: { key: Filter; label: string; n: number }[] = list
-    ? [
-        { key: 'all', label: 'Semua murid', n: list.counts.total },
-        { key: 'behind', label: 'Tertinggal', n: list.counts.behind },
-        { key: 'watch', label: 'Perlu dipantau', n: list.counts.watch },
-        { key: 'ok', label: 'Di level acuan', n: list.counts.ok },
-        { key: 'insufficient', label: 'Belum cukup data', n: list.counts.insufficient },
-      ]
+    ? [{ key: 'all', label: 'Semua murid', n: list.counts.total }, ...groups.map((g) => ({ key: g, label: groupLabel(g, !!isSD), n: countOf(g) }))]
     : []
+  const rule = tierRule(list?.reference.tier2_min_scopes ?? 2)
   const classOptions = list ? [{ value: '', label: 'Semua kelas' }, ...list.classes.map((c) => ({ value: c, label: c }))] : []
 
   return (
@@ -87,15 +67,15 @@ export default function Murid() {
             <h2 id="ringkasan-murid" className="mb-2 text-base font-extrabold text-navy-900">
               Murid {list.unit} <span className="font-semibold text-muted">· {list.counts.total} murid pada {list.period.label}</span>
             </h2>
-            <div className="grid grid-cols-2 gap-2 md:grid-cols-5">
+            <div className={`grid grid-cols-2 gap-2 sm:grid-cols-3 ${isSD ? 'md:grid-cols-6' : 'md:grid-cols-4'}`}>
               {cards.map((c) => (
                 <button
                   key={c.key}
                   type="button"
-                  aria-pressed={filter === c.key}
+                  aria-pressed={activeFilter === c.key}
                   onClick={() => setFilter(c.key)}
                   className={`flex flex-col items-start gap-1 rounded-xl border p-3 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-navy-700 ${
-                    filter === c.key ? 'border-navy-700 bg-navy-50' : 'border-line bg-white hover:border-navy-700'
+                    activeFilter === c.key ? 'border-navy-700 bg-navy-50' : 'border-line bg-white hover:border-navy-700'
                   }`}
                 >
                   <span className="text-sm font-bold text-navy-900">{c.label}</span>
@@ -103,11 +83,20 @@ export default function Murid() {
                 </button>
               ))}
             </div>
-            <p className="mt-2 text-xs text-muted">
-              <strong>Tertinggal</strong>: di bawah level acuan pada sedikitnya 2 mapel atau area. <strong>Perlu dipantau</strong>: di bawah level
-              acuan pada 1 mapel atau area. <strong>Belum cukup data</strong>: murid belum punya cukup penilaian pada periode ini, atau kelasnya belum
-              punya cukup data untuk dibandingkan.
-            </p>
+            {isSD ? (
+              <p className="mt-2 text-xs text-muted">
+                Tier adalah <strong>usulan dari data</strong>, dihitung hanya dari mapel akademik (Guru Kreator) tempat murid di bawah level acuan:{' '}
+                <strong>Tier 1</strong> {rule.tier1} (bisa diselesaikan murid), <strong>Tier 2+</strong> {rule.tier2} (butuh pendampingan guru).{' '}
+                <strong>Tier 3</strong> tidak pernah dihitung dari data: wali kelas dan Ms Mufi yang menetapkannya. Wali kelas dan Ms Mufi juga menetapkan
+                tier akhir; definisi final masih disusun. <strong>Tertinggal (tanpa tier)</strong>: murid tertinggal hanya di area rubrik Skolu
+                (termasuk Adab), jadi tidak diberi tier. <strong>Belum cukup data</strong>: murid belum punya cukup penilaian pada periode ini.
+              </p>
+            ) : (
+              <p className="mt-2 text-xs text-muted">
+                Murid TK tidak diberi tier. <strong>Tertinggal</strong>: di bawah level acuan pada beberapa area rubrik.{' '}
+                <strong>Belum cukup data</strong>: murid belum punya cukup penilaian pada periode ini.
+              </p>
+            )}
           </section>
 
           <div className="flex flex-wrap items-end gap-3">
@@ -140,7 +129,7 @@ export default function Murid() {
                     <tr className="border-b border-line text-left text-xs uppercase tracking-wide text-muted">
                       <th className="px-4 py-2">Murid</th>
                       <th className="px-2 py-2">Kelas</th>
-                      <th className="px-2 py-2">Status</th>
+                      <th className="px-2 py-2">{isSD ? 'Usulan tier' : 'Status'}</th>
                       <th className="px-2 py-2">Tertinggal di</th>
                       <th className="px-4 py-2">
                         <span className="sr-only">Riwayat</span>
@@ -155,10 +144,18 @@ export default function Murid() {
                         </th>
                         <td className="whitespace-nowrap px-2 py-2">{s.class}</td>
                         <td className="px-2 py-2">
-                          <Badge tone={STATUS_TONE[s.status]}>{STATUS_LABEL[s.status]}</Badge>
+                          <GroupBadge s={s} isSD={!!isSD} />
                         </td>
                         <td className="px-2 py-2 text-muted">
-                          {s.behind > 0 ? `${s.behind_scopes.join(', ')} (${s.behind} dari ${s.assessed})` : s.status === 'ok' ? `${s.assessed} mapel/area dinilai` : '–'}
+                          {s.behind > 0
+                            ? isSD && s.tier > 0
+                              ? `${s.behind_scopes.join(', ')} · tertinggal ${s.tier_behind} dari ${s.tier_assessed} mapel akademik`
+                              : isSD
+                                ? `${s.behind_scopes.join(', ')} · bukan mapel akademik, jadi tanpa tier`
+                                : `${s.behind_scopes.join(', ')} (${s.behind} dari ${s.assessed} area)`
+                            : s.status === 'ok'
+                              ? `${s.assessed} ${isSD ? 'mapel/area' : 'area'} dinilai`
+                              : '–'}
                         </td>
                         <td className="px-4 py-2 text-right">
                           <button
@@ -177,6 +174,8 @@ export default function Murid() {
           </section>
         </div>
       )}
+
+      {list && isSD && <TierGuides guides={list.tier_guides} />}
 
       {openStudent != null && <StudentHistory key={openStudent} id={openStudent} onClose={() => setOpenStudent(null)} />}
     </div>

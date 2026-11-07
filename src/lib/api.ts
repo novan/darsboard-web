@@ -151,6 +151,29 @@ export type Evidence = {
   students?: { id: number; name: string; scopes: string[] }[]
 }
 
+// Rekomendasi tindak lanjut dari playbook sekolah. status 'draft' berarti belum disahkan dari SOP.
+export type Recommendation = {
+  summary: string
+  owner: string
+  steps: string[]
+  monitor?: string
+  status: 'draft' | 'approved'
+  version: string
+  source: string
+}
+
+// Usulan tier murid SD dari mapel akademik GK: 1 bisa diselesaikan murid, 2 ("Tier 2+") butuh pendampingan guru.
+// 0 = tidak ada usulan (tidak tertinggal, atau tertinggal hanya di area rubrik, atau murid TK). Tier 3 tidak pernah
+// dari data; panduannya tetap ada sebagai acuan yang ditetapkan wali kelas.
+export type Tier = 0 | 1 | 2
+
+export type TierGuides = Partial<Record<'1' | '2' | '3', Recommendation>>
+
+// Ambang yang dipakai teks UI: tier dari run yang ditampilkan, profil dari konfigurasi.
+// days: kehadiran dan ketepatan datang; tasks: tugas sudah dinilai; lessons: pelajaran Adab.
+export type ProfileMin = { days: number; tasks: number; lessons: number }
+export type TierReference = { tier2_min_scopes: number; profile_min: ProfileMin }
+
 export type FindingResponse = {
   run: RunInfo
   finding: {
@@ -164,6 +187,12 @@ export type FindingResponse = {
     rules_version: string
   }
   evidence: Evidence
+  recommendation: Recommendation | null
+  // Hanya untuk temuan kolom Murid: usulan tier per id murid (dari semua mapel/area pada periode itu).
+  student_tiers?: Record<string, Tier>
+  student_profiles?: Record<string, StudentProfile>
+  reference?: TierReference
+  tier_guides?: TierGuides | null
 }
 
 export type HistoryPoint = { at: string; level: string; label?: string; order: number }
@@ -177,23 +206,75 @@ export type StudentHistoryResponse = {
 
 export type StudentStatus = 'behind' | 'watch' | 'ok' | 'insufficient'
 
+export type Ratio = { num: number; den: number }
+
+// Satu mapel (GK) atau area rubrik (Skolu) satu murid pada periode: penguasaan sampai akhir periode,
+// rata-rata nilai tugas periode itu (GK), atau median level rubrik (Skolu).
+export type BookCell = {
+  source: 'gk' | 'skolu'
+  obs: number
+  at_ref: number
+  score?: number
+  scored?: number
+  level?: number
+}
+
+export type StudentProfile = {
+  attendance?: Ratio
+  punctuality?: Ratio
+  task_completion?: Ratio
+  adab?: Ratio
+}
+
+// Nilai akhir GK satu mapel pada term. Skor dan kkm_status hanya ada bila final; kkm_status adalah keputusan tuntas
+// dari GK apa adanya.
+export type FinalGrade = {
+  final: boolean
+  calc_status: string
+  score: number | null
+  letter?: string
+  kkm_status?: string
+  passing_threshold?: number
+}
+
 export type StudentListItem = {
   id: number
   name: string
   class: string
   status: StudentStatus
+  tier: Tier
+  tier_behind: number
+  tier_assessed: number
   assessed: number
   behind: number
   behind_scopes: string[]
+  subjects: Record<string, BookCell>
+  profile: StudentProfile
+  // Hanya pada periode term.
+  final_grades?: Record<string, FinalGrade>
 }
+
+export type BookColumn = { name: string; source: 'gk' | 'skolu' }
 
 export type StudentListResponse = {
   run: RunInfo
   unit: Unit
   period: Period
-  counts: { total: number; behind: number; watch: number; ok: number; insufficient: number }
+  // tier1 dan tier2 hanya ada pada unit SD.
+  counts: { total: number; behind: number; watch: number; ok: number; insufficient: number; tier1?: number; tier2?: number }
   classes: string[]
   students: StudentListItem[]
+  columns: BookColumn[]
+  reference: TierReference & {
+    gk_level: string
+    rubric_order: number
+    levels: { order: number; label: string }[]
+    kkm: number
+    behind_share: number
+    min_observations: number
+  }
+  // Hanya SD.
+  tier_guides?: TierGuides | null
 }
 
 export type ReportMonth = {
