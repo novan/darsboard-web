@@ -1,4 +1,4 @@
-import type { ClassCell, Component, ColumnKey, FinalGrade, ProfileMin, Ratio } from './api'
+import type { ClassCell, Component, ColumnKey, FinalGrade, FinalGradesInfo, ProfileMin, Ratio } from './api'
 
 export const columnMeta: Record<ColumnKey, { title: string; hint: string; action: string }> = {
   program: {
@@ -188,6 +188,18 @@ export function kkmDecision(status?: string): string {
   if (s === 'pass') return 'tuntas (GK)'
   if (s === 'fail') return 'tidak tuntas (GK)'
   return `${status} (GK)`
+}
+
+// Label baris nilai akhir. Nilai dari sesi yang mencakup term (bukan sesi term) adalah nilai berjalan, bukan nilai akhir term.
+export function finalGradesLabel(info?: FinalGradesInfo): string {
+  return info?.scope === 'enclosing' ? 'Nilai akhir berjalan (GK)' : 'Nilai akhir (GK)'
+}
+
+// Catatan di atas tabel untuk nilai berjalan; kosong bila nilainya memang nilai akhir term.
+export function finalGradesNote(info: FinalGradesInfo | undefined, periodLabel: string): string {
+  if (info?.scope !== 'enclosing') return ''
+  const asOf = info.as_of ? `, dihitung ${fmtDate(info.as_of)}` : ''
+  return `Guru Kreator belum punya sesi per term, jadi baris "Nilai akhir berjalan (GK)" adalah nilai sesi ${info.session_title}${asOf}, bukan nilai akhir ${periodLabel}. Nilainya terus berubah selama sesi berjalan.`
 }
 
 export type FinalGradeView = { state: 'none' | 'pending' | 'empty' | 'final'; score?: string; letter?: string; decision?: string }

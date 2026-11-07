@@ -4,19 +4,7 @@ import { History, Search, X } from 'lucide-react'
 import type { BookCell, BookColumn, FinalGrade, Period, StudentListItem } from '../lib/api'
 import { studentListLoader } from '../lib/studentList.server'
 import { useAutoRefresh } from '../lib/useAutoRefresh'
-import {
-  defaultProfileMin,
-  finalGradeView,
-  groupLabel,
-  groupRank,
-  groupsFor,
-  normName,
-  profileColumnsFor,
-  studentGroup,
-  tierRule,
-  type FinalGradeView,
-  type StudentGroup,
-} from '../lib/labels'
+import { defaultProfileMin, finalGradeView, groupLabel, groupRank, groupsFor, normName, profileColumnsFor, studentGroup, tierRule, type FinalGradeView, type StudentGroup, finalGradesLabel, finalGradesNote } from '../lib/labels'
 import { GroupBadge, TierGuides } from '../components/Recommendation'
 import { ProfileValue } from '../components/ProfileValue'
 import { Select } from '../components/Select'
@@ -55,6 +43,7 @@ function Cell({
   limit,
   levelLabel,
   fg,
+  finalLabel,
   term,
   onOpen,
 }: {
@@ -65,6 +54,7 @@ function Cell({
   limit: number
   levelLabel: (o?: number) => string
   fg?: FinalGrade
+  finalLabel: string
   term: boolean
   onOpen: (o: Open, trigger: HTMLElement) => void
 }) {
@@ -73,7 +63,7 @@ function Cell({
     return (
       <td className="border-l border-line px-2 py-1.5 text-center align-top text-[11px] text-muted">
         tidak ada data
-        {showFinal && <FinalLine fg={fg} />}
+        {showFinal && <FinalLine fg={fg} label={finalLabel} />}
       </td>
     )
   }
@@ -118,17 +108,17 @@ function Cell({
             </>
           )}
         </span>
-        {showFinal && <FinalLine fg={fg} />}
+        {showFinal && <FinalLine fg={fg} label={finalLabel} />}
       </button>
     </td>
   )
 }
 
-function FinalLine({ fg }: { fg?: FinalGrade }) {
+function FinalLine({ fg, label }: { fg?: FinalGrade; label: string }) {
   const v = finalGradeView(fg)
   return (
     <span className="mt-1 block border-t border-dashed border-line pt-1 text-[11px] leading-tight text-ink">
-      <span className="block text-[10px] font-bold uppercase tracking-wide text-muted">Nilai akhir (GK)</span>
+      <span className="block text-[10px] font-bold uppercase tracking-wide text-muted">{label}</span>
       <span className={v.state === 'final' ? 'font-semibold' : 'text-muted'}>{finalText(v)}</span>
     </span>
   )
@@ -143,6 +133,7 @@ function CellPanel({
   gkLevel,
   refRubric,
   levelLabel,
+  finalLabel,
   term,
   onClose,
 }: {
@@ -152,6 +143,7 @@ function CellPanel({
   gkLevel: string
   refRubric: string
   levelLabel: (o?: number) => string
+  finalLabel: string
   term: boolean
   onClose: () => void
 }) {
@@ -242,7 +234,7 @@ function CellPanel({
           </div>
           {term && isGK && (
             <div className="mt-1 border-t border-dashed border-line pt-1.5">
-              <dt className="inline font-semibold text-muted">Nilai akhir (GK): </dt>
+              <dt className="inline font-semibold text-muted">{finalLabel}: </dt>
               <dd className="inline">{finalText(finalGradeView(fg))}</dd>
             </div>
           )}
@@ -285,6 +277,8 @@ export default function Nilai() {
   const levelLabel = (o?: number) => (o == null ? '–' : (levels.get(o) ?? `Level ${o}`))
   const isSD = list?.unit === 'SD'
   const term = list?.period.kind === 'term'
+  const finalInfo = list?.final_grades_info
+  const finalLabel = finalGradesLabel(finalInfo)
   const groupList = groupsFor(!!isSD)
   const activeGroup: GroupFilter = group !== '' && !groupList.includes(group) ? '' : group
 
@@ -351,6 +345,16 @@ export default function Nilai() {
               paralel, sedangkan angka kecil menghitung semua standar murid, jadi keduanya boleh tidak sejalan.
               {term && isSD && ' Baris "Nilai akhir (GK)" tidak memengaruhi tier.'}
             </p>
+            {isSD && term && finalInfo?.scope === 'enclosing' && (
+              <p role="note" className="mt-1 rounded-lg border border-warn/30 bg-warn-bg px-3 py-2 text-xs text-warn">
+                {finalGradesNote(finalInfo, list.period.label)}
+              </p>
+            )}
+            {isSD && term && !finalInfo && (
+              <p role="note" className="mt-1 text-xs text-muted">
+                Nilai akhir GK belum tersedia: Guru Kreator belum memiliki sesi akademik yang mencakup {list.period.label}.
+              </p>
+            )}
             {isSD && !term && (
               <p role="note" className="mt-1 text-xs text-muted">
                 Nilai akhir GK hanya tersedia untuk periode Term.{' '}
@@ -402,9 +406,10 @@ export default function Nilai() {
                 </p>
                 {isSD && (
                   <p>
-                    <strong>Nilai akhir (GK).</strong>{' '}
+                    <strong>{finalLabel}.</strong>{' '}
                     {term
-                      ? 'Baris terpisah di sel mapel, dicetak oleh Guru Kreator. "Tuntas" atau "tidak tuntas (GK)" adalah keputusan GK, bukan hitungan dashboard; belum final tidak ditampilkan sebagai angka. Nilai akhir tidak memengaruhi tier, dan "rata-rata tugas di bawah ' +
+                      ? (finalInfo?.scope === 'enclosing' ? 'Nilai berjalan sesi akademik yang mencakup term ini, bukan nilai akhir term. ' : '') +
+                        'Baris terpisah di sel mapel, dicetak oleh Guru Kreator. "Tuntas" atau "tidak tuntas (GK)" adalah keputusan GK, bukan hitungan dashboard; belum final tidak ditampilkan sebagai angka. Nilai akhir tidak memengaruhi tier, dan "rata-rata tugas di bawah ' +
                         limit +
                         '" serta "tidak tuntas (GK)" berasal dari dasar berbeda sehingga boleh tidak sejalan.'
                       : 'Nilai akhir GK hanya tersedia untuk periode Term.'}
@@ -540,6 +545,7 @@ export default function Nilai() {
                               limit={limit}
                               levelLabel={levelLabel}
                               fg={s.final_grades?.[c.name]}
+                              finalLabel={finalLabel}
                               term={!!term && !!isSD}
                               onOpen={(o, el) => {
                                 trigger.current = el
@@ -583,6 +589,7 @@ export default function Nilai() {
           gkLevel={list.reference.gk_level}
           refRubric={refRubric}
           levelLabel={levelLabel}
+          finalLabel={finalLabel}
           term={!!term && !!isSD}
           onClose={close}
         />

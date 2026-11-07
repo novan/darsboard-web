@@ -237,6 +237,10 @@ export type FinalGrade = {
   passing_threshold?: number
 }
 
+// Asal nilai akhir pada daftar term. scope "term": sesi GK yang cocok dengan term. scope "enclosing": GK belum punya sesi
+// per term, jadi yang tampil nilai berjalan sesi yang mencakup term (mis. tahun ajaran); as_of = waktu hitung terbaru.
+export type FinalGradesInfo = { scope: 'term' | 'enclosing'; session_title: string; as_of?: string }
+
 export type StudentListItem = {
   id: number
   name: string
@@ -265,6 +269,8 @@ export type StudentListResponse = {
   classes: string[]
   students: StudentListItem[]
   columns: BookColumn[]
+  // Hanya pada periode term yang punya sesi GK yang layak.
+  final_grades_info?: FinalGradesInfo
   reference: TierReference & {
     gk_level: string
     rubric_order: number
