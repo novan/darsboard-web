@@ -193,6 +193,7 @@ export function finalGradeView(g?: FinalGrade): FinalGradeView {
 // Label riwayat Progress Status (nilai `action` dari backend) dalam bahasa Indonesia.
 const historyActionLabels: Record<string, string> = {
   status_override: 'Koreksi status',
+  status_revert: 'Koreksi dibatalkan',
   intervention_create: 'Intervensi dibuat',
   intervention_update: 'Intervensi diperbarui',
   intervention_close: 'Intervensi ditutup',

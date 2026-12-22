@@ -3,7 +3,7 @@ import { useFetcher } from 'react-router'
 import type { StatusCell, StatusLevel } from '../lib/api'
 import { statusLabel, statusLevelIds, toneClass } from '../lib/labels'
 import { useLoad } from '../lib/useLoad'
-import { submitOverride } from '../lib/overrides'
+import { revertLabel, submitOverride, type StatusChoice } from '../lib/overrides'
 
 export type IndicatorsResponse = {
   version: string
@@ -65,6 +65,7 @@ export function EntryPanel({
           </p>
         </section>
       )}
+      <p className="text-muted">Salah pilih? Buka lagi pilihannya, lalu pilih yang bertanda ↺ untuk membatalkan isian.</p>
       {dimensions.length > 0 && <SeaGuide grade={grade} dimensions={dimensions} done={seaDone} total={total} />}
     </aside>
   )
@@ -110,25 +111,27 @@ export function StatusSelect({
 }) {
   const fetcher = useFetcher<{ is_draft?: boolean; error?: string; message?: string }>()
   const handled = useRef<unknown>(null)
-  const pending = fetcher.state === 'idle' ? undefined : (fetcher.json as { status?: StatusLevel } | undefined)?.status
+  const pending = fetcher.state === 'idle' ? undefined : (fetcher.json as { status?: StatusChoice } | undefined)?.status
   // Di sebagian browser, tombol panah pada dropdown tertutup memicu change di tiap langkah. Isian lewat keyboard
   // ditahan sebentar supaya hanya pilihan akhir yang dikirim; pilihan lewat klik/sentuh langsung dikirim.
-  const [draft, setDraft] = useState<StatusLevel>('')
+  const [draft, setDraft] = useState<StatusChoice | ''>('')
   const viaKeys = useRef(false)
+  const reverted = useRef(false)
   const timer = useRef<number | undefined>(undefined)
-  const current: StatusLevel = pending ?? cell.status
-  const value: StatusLevel = draft || current
-  const commit = (next: StatusLevel) => {
+  const current: StatusLevel = pending === 'auto' ? (cell.system ?? '') : (pending ?? cell.status)
+  const value = draft || current
+  const commit = (next: StatusChoice) => {
     window.clearTimeout(timer.current)
     setDraft('')
-    if (next && next !== current) submitOverride(fetcher.submit, { periodKey, studentId, cell, status: next })
+    reverted.current = next === 'auto'
+    if (next !== current) submitOverride(fetcher.submit, { periodKey, studentId, cell, status: next })
   }
 
   useEffect(() => {
     if (!fetcher.data || handled.current === fetcher.data) return
     handled.current = fetcher.data
     if (fetcher.data.error) onAnnounce(`Gagal menyimpan ${cell.scope} ${studentName}: ${fetcher.data.message ?? 'coba lagi.'}`, 'alert')
-    else onAnnounce(`Tersimpan: ${cell.scope} ${studentName}${fetcher.data.is_draft ? ' (draf bulan berjalan)' : ''}.`)
+    else onAnnounce(`${reverted.current ? 'Isian dibatalkan' : 'Tersimpan'}: ${cell.scope} ${studentName}${fetcher.data.is_draft ? ' (draf bulan berjalan)' : ''}.`)
   }, [fetcher.data, onAnnounce, cell.scope, studentName])
 
   return (
@@ -145,13 +148,13 @@ export function StatusSelect({
       }}
       onBlur={() => draft && commit(draft)}
       onChange={(e) => {
-        const next = e.target.value as StatusLevel
+        const next = e.target.value as StatusChoice
         if (!viaKeys.current) return commit(next)
         setDraft(next)
         window.clearTimeout(timer.current)
         timer.current = window.setTimeout(() => commit(next), 800)
       }}
-      className={`w-32 rounded-lg border px-1.5 py-1 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-navy-700 ${toneClass(value)} ${
+      className={`w-32 rounded-lg border px-1.5 py-1 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-navy-700 ${toneClass(value === 'auto' ? (cell.system ?? '') : value)} ${
         fetcher.state !== 'idle' ? 'opacity-60' : ''
       }`}
     >
@@ -163,6 +166,7 @@ export function StatusSelect({
           {statusLabel[l]}
         </option>
       ))}
+      {cell.edited && <option value="auto">↺ {revertLabel(cell)}</option>}
     </select>
   )
 }

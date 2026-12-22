@@ -3,7 +3,7 @@ import { useFetcher } from 'react-router'
 import type { StatusCell, StatusLevel } from '../lib/api'
 import { statusLabel, statusLevelIds, toneClass } from '../lib/labels'
 import { useLoad } from '../lib/useLoad'
-import { submitOverride } from '../lib/overrides'
+import { submitOverride, type StatusChoice } from '../lib/overrides'
 import { IndicatorList, indicatorsPath, type IndicatorsResponse } from './StatusEntry'
 import { Button, Badge } from './ui'
 
@@ -87,7 +87,7 @@ export function StatusEditor({
     )
   }
 
-  const pick = (next: Exclude<StatusLevel, ''>) => {
+  const pick = (next: StatusChoice) => {
     onAnnounce(`Menyimpan ${cell.scope}…`)
     submitOverride(fetcher.submit, { periodKey, studentId, cell, status: next })
   }
@@ -133,6 +133,16 @@ export function StatusEditor({
               {statusLabel[l]}
             </button>
           ))}
+          {edited && (
+            <button
+              type="button"
+              onClick={() => pick('auto')}
+              disabled={fetcher.state !== 'idle'}
+              className="rounded-lg border border-dashed border-line px-3 py-2 text-left text-sm font-semibold text-navy-700 hover:bg-navy-50 focus-visible:outline-2 focus-visible:outline-navy-700 disabled:opacity-60"
+            >
+              ↺ {cell.system ? `Kembalikan ke status otomatis: ${statusLabel[cell.system]}` : 'Kosongkan isian'}
+            </button>
+          )}
         </div>
         {cell.aspect === 'sea' && (
           <details className="mt-3 rounded-lg border border-line bg-paper p-2 text-xs">
