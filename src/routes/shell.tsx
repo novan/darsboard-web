@@ -1,15 +1,23 @@
-import { Form, NavLink, Outlet, redirect, useSearchParams, type LoaderFunctionArgs } from 'react-router'
-import { ChartLine, LayoutList, LogOut, Table2, Users } from 'lucide-react'
-import { getToken } from '../lib/backend.server'
+import { Form, NavLink, Outlet, redirect, useLoaderData, useSearchParams, type LoaderFunctionArgs, type ShouldRevalidateFunctionArgs } from 'react-router'
+import { ChartLine, LayoutList, LogOut, Table2 } from 'lucide-react'
+import { apiGet, getToken } from '../lib/backend.server'
 import { Button } from '../components/ui'
 
 // Tata letak untuk halaman yang butuh sesi. Keabsahan token diperiksa backend pada setiap panggilan data.
+// Peran dibaca dari /api/me supaya menu yang hanya untuk manajemen (Agenda, Laporan) tidak tampil bagi guru.
 export async function loader({ request }: LoaderFunctionArgs) {
   if (!(await getToken(request))) {
     const u = new URL(request.url)
     throw redirect(`/login?from=${encodeURIComponent(u.pathname + u.search)}`)
   }
-  return null
+  const me = await apiGet<{ role: string }>(request, '/api/me')
+  return { role: me.ok ? me.data.role : null }
+}
+
+// Revalidasi peran hanya saat berpindah rute atau setelah aksi; filter di dalam halaman tidak perlu memanggil /api/me.
+export function shouldRevalidate({ currentUrl, nextUrl, formMethod, defaultShouldRevalidate }: ShouldRevalidateFunctionArgs) {
+  if (formMethod || currentUrl.pathname !== nextUrl.pathname) return defaultShouldRevalidate
+  return false
 }
 
 const navClass = ({ isActive }: { isActive: boolean }) =>
@@ -18,6 +26,9 @@ const navClass = ({ isActive }: { isActive: boolean }) =>
   }`
 
 export default function Shell() {
+  const { role } = useLoaderData<typeof loader>()
+  // Guru hanya punya akses Progress Status; peran lain (atau peran tak terbaca) melihat menu lengkap seperti sebelumnya.
+  const management = role !== 'guru'
   // Pilihan unit dan periode ikut terbawa saat berpindah antara Agenda dan Murid.
   const [params] = useSearchParams()
   const keep = new URLSearchParams()
@@ -40,18 +51,19 @@ export default function Shell() {
         </Form>
       </header>
       <nav aria-label="Menu utama" className="mb-4 flex gap-1 overflow-x-auto border-b border-line print:hidden">
-        <NavLink to={`/${qs}`} end className={navClass}>
-          <LayoutList className="h-4 w-4" aria-hidden /> Agenda temuan
+        {management && (
+          <NavLink to={`/${qs}`} end className={navClass}>
+            <LayoutList className="h-4 w-4" aria-hidden /> Agenda temuan
+          </NavLink>
+        )}
+        <NavLink to={`/progress${qs}`} className={navClass}>
+          <Table2 className="h-4 w-4" aria-hidden /> Progress Status
         </NavLink>
-        <NavLink to={`/murid${qs}`} className={navClass}>
-          <Users className="h-4 w-4" aria-hidden /> Daftar murid
-        </NavLink>
-        <NavLink to={`/nilai${qs}`} className={navClass}>
-          <Table2 className="h-4 w-4" aria-hidden /> Rekap nilai
-        </NavLink>
-        <NavLink to={`/laporan${qs}`} className={navClass}>
-          <ChartLine className="h-4 w-4" aria-hidden /> Laporan
-        </NavLink>
+        {management && (
+          <NavLink to={`/laporan${qs}`} className={navClass}>
+            <ChartLine className="h-4 w-4" aria-hidden /> Laporan
+          </NavLink>
+        )}
       </nav>
       <main>
         <Outlet />

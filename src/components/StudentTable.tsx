@@ -1,8 +1,7 @@
 import { History } from 'lucide-react'
-import type { ProfileMin, StudentProfile, Tier } from '../lib/api'
+import type { ProfileMin, StudentProfile } from '../lib/api'
 import { profileColumnsFor } from '../lib/labels'
 import { ProfileValue } from './ProfileValue'
-import { TierBadge } from './Recommendation'
 import { Badge } from './ui'
 
 export type StudentRow = {
@@ -11,7 +10,6 @@ export type StudentRow = {
   className: string
   detail: string
   behind: boolean
-  tier?: Tier
   profile?: StudentProfile
 }
 
@@ -69,7 +67,7 @@ export function StudentTable({
               </th>
               <td className="py-2 pr-3">{r.className}</td>
               <td className="py-2 pr-3">
-                {r.behind ? <Badge tone="warn">Tertinggal</Badge> : <Badge tone="ok">Di level acuan</Badge>} {r.tier ? <TierBadge tier={r.tier} /> : null}{' '}
+                {r.behind ? <Badge tone="warn">Di bawah level acuan</Badge> : <Badge tone="ok">Di level acuan</Badge>}{' '}
                 <span className="text-muted">{r.detail}</span>
               </td>
               {showProfile &&

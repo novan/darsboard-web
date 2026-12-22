@@ -1,4 +1,4 @@
-import { useLoaderData, useNavigation, type LoaderFunctionArgs } from 'react-router'
+import { redirect, useLoaderData, useNavigation, type LoaderFunctionArgs } from 'react-router'
 import type { AgendaResponse } from '../lib/api'
 import { apiGet, periodContext, toFailure } from '../lib/backend.server'
 import { useAutoRefresh } from '../lib/useAutoRefresh'
@@ -12,6 +12,10 @@ export async function loader({ request }: LoaderFunctionArgs) {
   const ctx = await periodContext(request)
   if (!ctx.ok) return { periods: null, error: ctx.failure }
   const agenda = await apiGet<AgendaResponse>(request, `/api/agenda?unit=${encodeURIComponent(ctx.unit)}&period=${encodeURIComponent(ctx.period)}`)
+  // Agenda khusus manajemen; akun guru (403) diarahkan ke Progress Status dengan unit/periode yang sama.
+  if (!agenda.ok && agenda.error.status === 403) {
+    throw redirect(`/progress${new URL(request.url).search}`)
+  }
   return {
     periods: ctx.periods,
     unit: ctx.unit,

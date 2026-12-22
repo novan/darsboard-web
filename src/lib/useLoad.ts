@@ -4,7 +4,8 @@ import { ApiError, get } from './api'
 export type Load<T> = { state: 'loading' } | { state: 'error'; error: ApiError | Error } | { state: 'ok'; data: T }
 
 // Memuat GET path (null = belum siap). Status "loading" diturunkan dari path yang berubah, tanpa setState sinkron di efek.
-export function useLoad<T>(path: string | null): Load<T> {
+// keepPrevious: selama path baru dimuat, kembalikan hasil sukses terakhir (muat ulang tanpa kedip, mis. setelah simpan).
+export function useLoad<T>(path: string | null, opts?: { keepPrevious?: boolean }): Load<T> {
   const [done, setDone] = useState<{ path: string; result: Load<T> } | null>(null)
   useEffect(() => {
     if (!path) return
@@ -16,5 +17,7 @@ export function useLoad<T>(path: string | null): Load<T> {
       alive = false
     }
   }, [path])
-  return done && done.path === path ? done.result : { state: 'loading' }
+  if (done && done.path === path) return done.result
+  if (opts?.keepPrevious && done?.result.state === 'ok') return done.result
+  return { state: 'loading' }
 }

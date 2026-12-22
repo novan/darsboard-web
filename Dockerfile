@@ -4,6 +4,9 @@ WORKDIR /src
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY . ./
+# Asal aksi tepercaya (host, dipisah koma) untuk CSRF di belakang TLS; lihat react-router.config.ts.
+ARG ALLOWED_ACTION_ORIGINS=""
+ENV ALLOWED_ACTION_ORIGINS=${ALLOWED_ACTION_ORIGINS}
 RUN npm run build
 
 FROM node:24-alpine

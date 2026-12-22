@@ -25,7 +25,7 @@ export async function clearSessionHeaders(): Promise<HeadersInit> {
   return { 'Set-Cookie': await sessionCookie.serialize('', { maxAge: 0 }) }
 }
 
-type Init = { method?: string; json?: unknown }
+type Init = { method?: string; json?: unknown; raw?: string; headers?: Record<string, string> }
 
 // Meneruskan permintaan ke backend. IP klien asli diteruskan lewat X-Forwarded-For (dari Caddy) untuk pembatas login.
 export async function backendFetch(request: Request, path: string, init: Init = {}): Promise<Response> {
@@ -34,8 +34,11 @@ export async function backendFetch(request: Request, path: string, init: Init = 
   if (token) headers.Authorization = `Bearer ${token}`
   const xff = request.headers.get('X-Forwarded-For')
   if (xff) headers['X-Forwarded-For'] = xff
+  for (const [k, v] of Object.entries(init.headers ?? {})) headers[k] = v
   let body: string | undefined
-  if (init.json !== undefined) {
+  if (init.raw !== undefined) {
+    body = init.raw
+  } else if (init.json !== undefined) {
     headers['Content-Type'] = 'application/json'
     body = JSON.stringify(init.json)
   }

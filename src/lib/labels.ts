@@ -1,6 +1,11 @@
-import type { ClassCell, Component, ColumnKey, FinalGrade, FinalGradesInfo, ProfileMin, Ratio } from './api'
+import type { ClassCell, Component, ColumnKey, FinalGrade, FinalGradesInfo, ProfileMin, Ratio, StatusLevel } from './api'
 
 export const columnMeta: Record<ColumnKey, { title: string; hint: string; action: string }> = {
+  murid: {
+    title: 'Murid',
+    hint: 'Kolom Murid otomatis dihentikan; murid yang butuh perhatian ada di halaman Progress Status.',
+    action: 'Buka halaman Progress Status.',
+  },
   program: {
     title: 'Program',
     hint: 'Semua kelas di jenjang itu tertinggal, jadi kemungkinan masalahnya ada di rancangan atau materi, bukan di satu guru.',
@@ -10,11 +15,6 @@ export const columnMeta: Record<ColumnKey, { title: string; hint: string; action
     title: 'Guru',
     hint: 'Satu kelas tertinggal sementara kelas paralelnya baik.',
     action: 'Dampingi guru atau cek cara mengajar di kelas itu.',
-  },
-  murid: {
-    title: 'Murid',
-    hint: 'Murid yang tertinggal padahal kelasnya secara umum baik.',
-    action: 'Beri pendampingan kepada murid yang bersangkutan.',
   },
   tinjau: {
     title: 'Perlu ditinjau',
@@ -36,7 +36,6 @@ export const patternLabel: Record<string, string> = {
   proses_tidak_tersedia: 'Data proses belum tersedia',
   pola_satu_bulan: 'Baru terlihat satu bulan',
   satu_kelas_saja: 'Hanya satu kelas diamati',
-  murid_tertinggal: 'Murid tertinggal',
 }
 
 export const signalLabel: Record<string, string> = {
@@ -105,56 +104,28 @@ export function pointsDelta(cur?: number, prev?: number): number {
   return Math.round(cur * 100) - Math.round(prev * 100)
 }
 
-// Tier murid (rapat 26 Okt 2026). Definisi final disusun Ms Mufi; dashboard hanya mengusulkan dari data.
-// Tier 2 berarti "Tier 2+". Tier 3 tidak pernah dari data: hanya panduannya yang tampil, sebagai acuan wali kelas.
-export type TierKey = 1 | 2 | 3
-export const tierMeta: Record<TierKey, { label: string; meaning: string; tone: 'danger' | 'warn' | 'info' }> = {
-  3: { label: 'Tier 3', meaning: 'Butuh kolaborasi pihak lain', tone: 'danger' },
-  2: { label: 'Tier 2+', meaning: 'Butuh pendampingan guru', tone: 'warn' },
-  1: { label: 'Tier 1', meaning: 'Bisa diselesaikan murid', tone: 'info' },
+// Progress Status: metadata empat level dari workbook Student Indicators (R1, R3). Label Inggris dipakai verbatim
+// sebagai istilah produk workbook; "Belum ada data" untuk sel/Overall kosong.
+
+export const statusTone: Record<Exclude<StatusLevel, ''>, 'ok' | 'info' | 'warn' | 'danger'> = {
+  flourishing: 'ok',
+  on_track: 'info',
+  developing: 'warn',
+  needs_attention: 'danger',
 }
-
-// Id panduan tier di halaman; badge tier menaut ke sini.
-export const tierGuideId = (t: TierKey) => `panduan-tier-${t}`
-
-// Penjelasan ambang tier dari run yang ditampilkan (reference.tier2_min_scopes), bukan angka tetap.
-export function tierRule(tier2Min: number) {
-  return {
-    tier1: tier2Min <= 2 ? 'tertinggal di 1 mapel akademik' : `tertinggal di 1 sampai ${tier2Min - 1} mapel akademik`,
-    tier2: `tertinggal di ${tier2Min} mapel akademik atau lebih`,
-  }
+export const statusLabel: Record<Exclude<StatusLevel, ''>, string> = {
+  flourishing: 'Flourishing',
+  on_track: 'On Track',
+  developing: 'Developing',
+  needs_attention: 'Needs Attention',
 }
+export const statusLabelOf = (l: StatusLevel): string => (l === '' ? 'Belum ada data' : statusLabel[l])
 
-// Kelompok murid yang dipakai kartu dan filter di Daftar murid dan Rekap nilai. "behind" = tertinggal tanpa tier
-// (area rubrik atau Adab saja, atau murid TK); murid bertier selalu masuk tier1/tier2.
-export type StudentGroup = 'tier2' | 'tier1' | 'behind' | 'ok' | 'insufficient'
-export function studentGroup(s: { status: string; tier: number; behind: number }): StudentGroup {
-  if (s.tier === 2) return 'tier2'
-  if (s.tier === 1) return 'tier1'
-  if (s.behind > 0) return 'behind'
-  return s.status === 'insufficient' ? 'insufficient' : 'ok'
+// Overall: majority with Needs Attention count badge (R8, KD3). Level empty = "Belum ada data".
+export function overallText(level: StatusLevel, needs: number): string {
+  const base = statusLabelOf(level)
+  return needs > 0 && level !== 'needs_attention' ? `${base} · ${needs} Needs Attention` : base
 }
-export const groupLabel = (g: StudentGroup, isSD: boolean) =>
-  g === 'tier2'
-    ? tierMeta[2].label
-    : g === 'tier1'
-      ? tierMeta[1].label
-      : g === 'behind'
-        ? isSD
-          ? 'Tertinggal (tanpa tier)'
-          : 'Tertinggal'
-        : g === 'ok'
-          ? 'Di level acuan'
-          : 'Belum cukup data'
-// Urutan tampil: yang butuh perhatian paling besar dulu.
-export const groupRank: Record<StudentGroup, number> = { tier2: 4, tier1: 3, behind: 2, insufficient: 1, ok: 0 }
-
-// Kelompok yang berlaku per unit. SD: Tier 2+, Tier 1, Tertinggal (tanpa tier), Di level acuan, Belum cukup data. TK: tanpa tier.
-const groupsSD: readonly StudentGroup[] = ['tier2', 'tier1', 'behind', 'ok', 'insufficient']
-const groupsTK: readonly StudentGroup[] = ['behind', 'ok', 'insufficient']
-export const groupsFor = (isSD: boolean): readonly StudentGroup[] => (isSD ? groupsSD : groupsTK)
-// Pilihan filter dari unit lain (mis. tier2 sesudah pindah dari SD ke TK) tidak berlaku: halaman tetap terpasang saat unit berubah,
-// jadi tiap halaman menganggap pilihan yang tidak ada di groupsFor(unit) sebagai "semua".
 
 // Pencarian nama: tanpa huruf besar dan tanpa tanda diakritik.
 export const normName = (s: string) => s.toLocaleLowerCase('id').normalize('NFKD').replace(/\p{M}/gu, '')
@@ -216,3 +187,13 @@ export function finalGradeView(g?: FinalGrade): FinalGradeView {
     decision: kkmDecision(g.kkm_status) || undefined,
   }
 }
+
+// Label riwayat Progress Status (nilai `action` dari backend) dalam bahasa Indonesia.
+const historyActionLabels: Record<string, string> = {
+  status_override: 'Koreksi status',
+  intervention_create: 'Intervensi dibuat',
+  intervention_update: 'Intervensi diperbarui',
+  intervention_close: 'Intervensi ditutup',
+  tier_auto: 'Tier 2 otomatis',
+}
+export const historyActionLabel = (action: string) => historyActionLabels[action] ?? 'Perubahan'

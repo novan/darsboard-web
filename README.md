@@ -10,5 +10,11 @@ npm run build && COOKIE_SECURE=false npm start   # produksi lokal di :3000 (tanp
 npm run lint
 ```
 
-Variabel lingkungan: `BACKEND_URL` (alamat API), `COOKIE_SECURE` (`false` hanya untuk uji lewat http biasa), `PORT`, `HOST`.
+Variabel lingkungan: `BACKEND_URL` (alamat API), `COOKIE_SECURE` (`false` hanya untuk uji lewat http biasa), `PORT`, `HOST`,
+`ALLOWED_ACTION_ORIGINS` (host asal tepercaya untuk CSRF POST/PATCH di belakang TLS; diisi saat build/deploy, lihat
+`react-router.config.ts` dan `src/routes/api-proxy.ts`).
+
+Halaman utama: Agenda temuan (`/`), Progress Status (`/progress`; menggantikan `/nilai` dan `/murid` yang dialihkan),
+Laporan (`/laporan`), detail temuan (`/temuan/:id`). Proxy `/api/*` meneruskan GET ke backend dan POST/PATCH tulis
+hanya untuk jalur Progress Status yang diizinkan, dengan pemeriksaan Origin sama-asal dan batas badan 64K.
 Image: `docker build -t dashboard-frontend .`
