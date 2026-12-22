@@ -12,8 +12,8 @@ export async function loader({ request }: LoaderFunctionArgs) {
   const ctx = await periodContext(request)
   if (!ctx.ok) return { periods: null, error: ctx.failure }
   const agenda = await apiGet<AgendaResponse>(request, `/api/agenda?unit=${encodeURIComponent(ctx.unit)}&period=${encodeURIComponent(ctx.period)}`)
-  // Agenda khusus manajemen; akun guru (403) diarahkan ke Progress Status dengan unit/periode yang sama.
-  if (!agenda.ok && agenda.error.status === 403) {
+  // Agenda untuk manajemen dan koordinator; guru (ditolak karena perannya, bukan unitnya) diarahkan ke Progress Status.
+  if (!agenda.ok && agenda.error.code === 'forbidden') {
     throw redirect(`/progress${new URL(request.url).search}`)
   }
   return {

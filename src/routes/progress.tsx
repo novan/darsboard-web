@@ -4,6 +4,7 @@ import { History, PenLine, Search, X } from 'lucide-react'
 import type {
   BookCell,
   EditScope,
+  Me,
   ProgressHistoryItem,
   ProgressIntervention,
   ProgressStatusResponse,
@@ -29,13 +30,15 @@ export async function loader({ request }: LoaderFunctionArgs) {
   if (!ctx.ok) return { periods: null, error: ctx.failure }
   const params = new URL(request.url).searchParams
   const period = params.get('period') ?? ctx.period
-  const [list, status] = await Promise.all([
+  const [me, list, status] = await Promise.all([
+    apiGet<Me>(request, '/api/me'),
     apiGet<StudentListResponse>(request, `/api/students?unit=${encodeURIComponent(ctx.unit)}&period=${encodeURIComponent(period)}`),
     apiGet<ProgressStatusResponse>(request, `/api/progress/status?period=${encodeURIComponent(period)}`),
   ])
   return {
     periods: ctx.periods,
     unit: ctx.unit,
+    unmapped: me.ok && me.data.role === 'guru' && !me.data.mapped,
     period,
     list: list.ok ? list.data : null,
     listError: list.ok ? null : toFailure(list.error),
@@ -179,6 +182,14 @@ export default function Progress() {
         {data.error.code === 'no_run'
           ? 'Belum ada hasil perhitungan. Jalankan sinkronisasi data terlebih dahulu, lalu muat ulang halaman ini.'
           : data.error.message}
+      </p>
+    )
+  }
+
+  if (data.unmapped) {
+    return (
+      <p role="status" className="rounded-lg border border-warn/30 bg-warn-bg p-4 text-sm font-semibold text-warn">
+        Akun Anda belum dipetakan ke data guru. Hubungi manajemen.
       </p>
     )
   }

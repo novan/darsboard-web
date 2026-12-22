@@ -1,10 +1,11 @@
 import type { Unit } from '../lib/api'
 
-// Pilihan unit TK/SD; dipakai Agenda, Murid, dan Laporan.
-export function UnitToggle({ unit, onChange }: { unit: Unit; onChange: (u: Unit) => void }) {
+// Pilihan unit; dipakai Agenda, Progress Status, dan Laporan. Akun satu unit (koordinator) cukup melihat nama unitnya.
+export function UnitToggle({ unit, units, onChange }: { unit: Unit; units: Unit[]; onChange: (u: Unit) => void }) {
+  if (units.length < 2) return <span className="py-2 text-sm font-bold text-navy-900">Unit {unit}</span>
   return (
     <div role="group" aria-label="Unit" className="inline-flex overflow-hidden rounded-lg border border-line bg-white">
-      {(['TK', 'SD'] as Unit[]).map((u) => (
+      {units.map((u) => (
         <button
           key={u}
           type="button"

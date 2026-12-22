@@ -12,9 +12,9 @@ import { columnMeta, componentHint, directionLabel, fmtDateTime, pct, pointsDiff
 
 export async function loader({ request }: LoaderFunctionArgs) {
   const ctx = await periodContext(request)
-  if (!ctx.ok) return { report: null, unit: null, error: ctx.failure }
+  if (!ctx.ok) return { report: null, units: [], error: ctx.failure }
   const report = await apiGet<ReportResponse>(request, `/api/report?unit=${encodeURIComponent(ctx.unit)}`)
-  return { report: report.ok ? report.data : null, unit: ctx.unit, error: report.ok ? null : toFailure(report.error) }
+  return { report: report.ok ? report.data : null, units: ctx.periods.units, error: report.ok ? null : toFailure(report.error) }
 }
 
 const PULSES = ['commitment', 'process', 'outcome'] as const
@@ -88,7 +88,7 @@ export default function Laporan() {
   return (
     <div className={`flex flex-col gap-5 ${loading ? 'opacity-60 transition-opacity' : ''}`}>
       <div className="flex flex-wrap items-center gap-3 print:hidden">
-        <UnitToggle unit={unit} onChange={(u) => setParams({ unit: u })} />
+        <UnitToggle unit={unit} units={data.units} onChange={(u) => setParams({ unit: u })} />
         {loading && <Spinner label="Memuat…" />}
         <div className="ml-auto">
           <Button variant="ghost" onClick={() => window.print()}>

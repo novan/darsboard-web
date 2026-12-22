@@ -3,7 +3,8 @@ import { backendFetch, getToken, safeFrom, sessionCookie } from '../lib/backend.
 import { Button } from '../components/ui'
 
 export async function loader({ request }: LoaderFunctionArgs) {
-  if (await getToken(request)) {
+  // Cookie yang ada belum tentu masih sah; tanpa pemeriksaan ini pengguna berputar antara /login dan halaman asal.
+  if ((await getToken(request)) && (await backendFetch(request, '/api/me')).ok) {
     throw redirect(safeFrom(new URL(request.url).searchParams.get('from')))
   }
   return null

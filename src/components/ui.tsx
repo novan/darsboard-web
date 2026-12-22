@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useId, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { Loader2 } from 'lucide-react'
 import { tones, type Tone } from '../lib/tones'
 
@@ -14,6 +14,49 @@ export function Card({ children, className = '' }: { children: ReactNode; classN
   return <section className={`rounded-xl border border-line bg-white p-4 shadow-sm ${className}`}>{children}</section>
 }
 
+
+export const inputClass =
+  'w-full rounded-lg border border-line bg-white px-3 py-2 text-sm font-normal text-ink focus-visible:outline-2 focus-visible:outline-navy-700'
+
+export function ErrorText({ children }: { children: ReactNode }) {
+  return (
+    <p role="alert" className="rounded-lg bg-danger-bg px-3 py-2 text-sm text-danger">
+      {children}
+    </p>
+  )
+}
+
+// Dialog modal bawaan browser: fokus terkurung di dalamnya, Esc menutup (kecuali saat busy), dan fokus kembali ke tombol pembuka.
+// useLayoutEffect: close() harus jalan sebelum elemen dilepas supaya browser bisa mengembalikan fokus.
+export function Dialog({ title, busy = false, onClose, children }: { title: string; busy?: boolean; onClose: () => void; children: ReactNode }) {
+  const ref = useRef<HTMLDialogElement>(null)
+  const titleId = useId()
+  useLayoutEffect(() => {
+    const d = ref.current
+    d?.showModal()
+    return () => d?.close()
+  }, [])
+  return (
+    <dialog
+      ref={ref}
+      aria-labelledby={titleId}
+      onCancel={(e) => {
+        e.preventDefault()
+        if (!busy) onClose()
+      }}
+      onKeyDown={(e) => {
+        // Chrome menutup paksa pada Esc kedua meski cancel dicegah.
+        if (busy && e.key === 'Escape') e.preventDefault()
+      }}
+      className="m-auto max-h-[90vh] w-[calc(100%-2rem)] max-w-lg overflow-y-auto rounded-xl bg-white p-4 text-ink shadow-xl backdrop:bg-black/30"
+    >
+      <h3 id={titleId} className="mb-3 text-base font-extrabold text-navy-900">
+        {title}
+      </h3>
+      {children}
+    </dialog>
+  )
+}
 
 // Lencana selalu memuat teks; warna hanya penegas.
 export function Badge({ children, tone = 'neutral', icon }: { children: ReactNode; tone?: Tone; icon?: ReactNode }) {

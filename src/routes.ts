@@ -8,5 +8,5 @@ export default [
   route('api/*', 'routes/api-proxy.ts'),
   route('murid', 'routes/redirect-progress.tsx', { id: 'redirect-murid' }),
   route('nilai', 'routes/redirect-progress.tsx', { id: 'redirect-nilai' }),
-  layout('routes/shell.tsx', [index('routes/agenda.tsx'), route('progress', 'routes/progress.tsx'), route('laporan', 'routes/laporan.tsx'), route('temuan/:id', 'routes/finding.tsx')]),
+  layout('routes/shell.tsx', [index('routes/agenda.tsx'), route('progress', 'routes/progress.tsx'), route('laporan', 'routes/laporan.tsx'), route('temuan/:id', 'routes/finding.tsx'), route('pengguna', 'routes/pengguna.tsx'), route('profil', 'routes/profil.tsx')]),
 ] satisfies RouteConfig

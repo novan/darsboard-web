@@ -1,16 +1,17 @@
 import { Form, NavLink, Outlet, redirect, useLoaderData, useSearchParams, type LoaderFunctionArgs, type ShouldRevalidateFunctionArgs } from 'react-router'
-import { ChartLine, LayoutList, LogOut, Table2 } from 'lucide-react'
+import { ChartLine, CircleUser, LayoutList, LogOut, Table2, Users } from 'lucide-react'
+import type { Me } from '../lib/api'
 import { apiGet, getToken } from '../lib/backend.server'
 import { Button } from '../components/ui'
 
 // Tata letak untuk halaman yang butuh sesi. Keabsahan token diperiksa backend pada setiap panggilan data.
-// Peran dibaca dari /api/me supaya menu yang hanya untuk manajemen (Agenda, Laporan) tidak tampil bagi guru.
+// Peran dibaca dari /api/me supaya menu mengikuti hak akses; backend tetap memeriksanya di setiap panggilan.
 export async function loader({ request }: LoaderFunctionArgs) {
   if (!(await getToken(request))) {
     const u = new URL(request.url)
     throw redirect(`/login?from=${encodeURIComponent(u.pathname + u.search)}`)
   }
-  const me = await apiGet<{ role: string }>(request, '/api/me')
+  const me = await apiGet<Me>(request, '/api/me')
   return { role: me.ok ? me.data.role : null }
 }
 
@@ -21,14 +22,15 @@ export function shouldRevalidate({ currentUrl, nextUrl, formMethod, defaultShoul
 }
 
 const navClass = ({ isActive }: { isActive: boolean }) =>
-  `inline-flex items-center gap-2 border-b-2 px-3 py-2 text-sm font-bold focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-navy-700 ${
+  `inline-flex shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-3 py-2 text-sm font-bold focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-navy-700 ${
     isActive ? 'border-navy-900 text-navy-900' : 'border-transparent text-muted hover:text-navy-700'
   }`
 
 export default function Shell() {
   const { role } = useLoaderData<typeof loader>()
-  // Guru hanya punya akses Progress Status; peran lain (atau peran tak terbaca) melihat menu lengkap seperti sebelumnya.
-  const management = role !== 'guru'
+  // Peran yang tidak terbaca hanya melihat menu yang dimiliki semua peran.
+  const management = role === 'manajemen'
+  const overview = management || role === 'koordinator'
   // Pilihan unit dan periode ikut terbawa saat berpindah antara Agenda dan Murid.
   const [params] = useSearchParams()
   const keep = new URLSearchParams()
@@ -51,7 +53,7 @@ export default function Shell() {
         </Form>
       </header>
       <nav aria-label="Menu utama" className="mb-4 flex gap-1 overflow-x-auto border-b border-line print:hidden">
-        {management && (
+        {overview && (
           <NavLink to={`/${qs}`} end className={navClass}>
             <LayoutList className="h-4 w-4" aria-hidden /> Agenda temuan
           </NavLink>
@@ -59,11 +61,19 @@ export default function Shell() {
         <NavLink to={`/progress${qs}`} className={navClass}>
           <Table2 className="h-4 w-4" aria-hidden /> Progress Status
         </NavLink>
-        {management && (
+        {overview && (
           <NavLink to={`/laporan${qs}`} className={navClass}>
             <ChartLine className="h-4 w-4" aria-hidden /> Laporan
           </NavLink>
         )}
+        {management && (
+          <NavLink to="/pengguna" className={navClass}>
+            <Users className="h-4 w-4" aria-hidden /> Pengguna
+          </NavLink>
+        )}
+        <NavLink to="/profil" className={navClass}>
+          <CircleUser className="h-4 w-4" aria-hidden /> Profil
+        </NavLink>
       </nav>
       <main>
         <Outlet />

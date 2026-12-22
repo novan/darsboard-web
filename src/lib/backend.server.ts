@@ -56,12 +56,19 @@ export async function backendFetch(request: Request, path: string, init: Init = 
 
 export type ApiResult<T> = { ok: true; data: T } | { ok: false; error: ApiError }
 
-// GET JSON untuk loader. 401 berarti sesi habis: cookie dihapus dan pengguna diarahkan ke halaman masuk.
-export async function apiGet<T>(request: Request, path: string): Promise<ApiResult<T>> {
-  const res = await backendFetch(request, path)
+// GET JSON untuk loader.
+export const apiGet = <T,>(request: Request, path: string) => apiCall<T>(request, path)
+
+// Mutasi JSON untuk action halaman. Jalur ini tidak lewat proxy /api/*, jadi browser tidak bisa memanggilnya langsung.
+export const apiSend = <T,>(request: Request, method: 'POST' | 'PATCH', path: string, json: unknown) => apiCall<T>(request, path, { method, json })
+
+// 401 berarti sesi habis: pengguna diarahkan ke halaman masuk. Cookie tidak dihapus di sini: tab lain bisa saja baru
+// menerima token baru (ganti kata sandi), dan jawaban 401 yang terlambat akan menghapusnya. /login memeriksa ulang sesi.
+async function apiCall<T>(request: Request, path: string, init?: Init): Promise<ApiResult<T>> {
+  const res = await backendFetch(request, path, init)
   if (res.status === 401) {
     const from = new URL(request.url)
-    throw redirect(`/login?from=${encodeURIComponent(from.pathname + from.search)}`, { headers: await clearSessionHeaders() })
+    throw redirect(`/login?from=${encodeURIComponent(from.pathname + from.search)}`)
   }
   if (!res.ok) {
     let code = 'error'
@@ -92,10 +99,12 @@ export async function periodContext(request: Request) {
   const params = new URL(request.url).searchParams
   const periods = await apiGet<PeriodsResponse>(request, '/api/periods')
   if (!periods.ok) return { ok: false as const, failure: toFailure(periods.error) }
+  // Unit di URL yang tidak boleh dibuka akun ini (mis. tautan SD untuk koordinator TK) diganti unit bawaannya.
+  const unit = params.get('unit') as Unit | null
   return {
     ok: true as const,
     periods: periods.data,
-    unit: (params.get('unit') ?? periods.data.default.unit) as Unit,
+    unit: unit && periods.data.units.includes(unit) ? unit : periods.data.default.unit,
     period: params.get('period') ?? periods.data.default.period,
   }
 }

@@ -1,4 +1,4 @@
-import type { ClassCell, Component, ColumnKey, FinalGrade, FinalGradesInfo, ProfileMin, Ratio, StatusLevel } from './api'
+import type { ClassCell, Component, ColumnKey, FinalGrade, FinalGradesInfo, ProfileMin, Ratio, StatusLevel, Role } from './api'
 import { tones } from './tones'
 
 export const columnMeta: Record<ColumnKey, { title: string; hint: string; action: string }> = {
@@ -199,3 +199,12 @@ const historyActionLabels: Record<string, string> = {
   tier_auto: 'Tier 2 otomatis',
 }
 export const historyActionLabel = (action: string) => historyActionLabels[action] ?? 'Perubahan'
+
+export const roleLabel: Record<Role, string> = { manajemen: 'Manajemen', koordinator: 'Koordinator', guru: 'Guru' }
+
+// Penjelasan hak akses tiap peran, ditampilkan saat manajemen memilih peran dan di halaman Profil.
+export const roleHint: Record<Role, string> = {
+  manajemen: 'Membuka semua unit dan mengelola akun pengguna.',
+  koordinator: 'Memantau satu unit: Agenda, Laporan, dan semua murid di unit itu. Mengubah status hanya di kelas yang ia ajar.',
+  guru: 'Membuka dan mengisi Progress Status murid di kelas yang diajarnya.',
+}

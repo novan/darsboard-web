@@ -33,6 +33,29 @@ export async function get<T>(path: string): Promise<T> {
 
 export type Unit = 'TK' | 'SD'
 
+export type Role = 'manajemen' | 'koordinator' | 'guru'
+
+// mapped: akun terhubung ke minimal satu data guru.
+export type Me = { id: number; email: string; role: Role; unit: Unit | ''; mapped: boolean }
+
+export type UserItem = {
+  id: number
+  email: string
+  role: Role
+  unit: Unit | ''
+  active: boolean
+  teachers: { id: number; name: string }[]
+}
+
+export type TeacherItem = {
+  id: number
+  name: string
+  sources: ('skolu' | 'gk')[]
+  // Akun yang memakai guru ini; null bila belum dipetakan.
+  user_id: number | null
+  classes: { name: string; unit: Unit; homeroom: boolean; subjects: string[] }[]
+}
+
 export type Period = {
   key: string
   kind: 'month' | 'term'

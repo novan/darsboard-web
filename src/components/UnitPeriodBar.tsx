@@ -37,7 +37,7 @@ export function UnitPeriodBar({
 
   return (
     <div className="flex flex-wrap items-end gap-3">
-      <UnitToggle unit={unit} onChange={(u) => choose({ unit: u })} />
+      <UnitToggle unit={unit} units={periods.units} onChange={(u) => choose({ unit: u })} />
       <Select label="Periode" value={period} groups={groups} onChange={(v) => choose({ period: v })} />
       {current?.provisional && (
         <Badge tone="warn" icon={<Clock className="h-3 w-3" aria-hidden />}>
