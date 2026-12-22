@@ -4,8 +4,10 @@ import { backendFetch } from '../lib/backend.server'
 // Proxy /api/* ke backend untuk panggilan dari browser. Token diambil dari cookie sesi, bukan dari header klien.
 // Login ditangani halaman /login (cookie diset di server), jadi tidak boleh lewat proxy ini.
 // Jalur tulis dicocokkan persis (bukan awalan) supaya tidak ada jalur lain yang menumpang.
-const WRITE_PATHS = [/^progress\/overrides$/, /^progress\/interventions$/, /^progress\/interventions\/\d+\/close$/]
+const WRITE_PATHS = [/^progress\/overrides$/, /^progress\/interventions$/, /^progress\/interventions\/\d+\/close$/, /^progress\/snapshots\/freeze$/]
 const MAX_BODY = 64 * 1024
+// Pembekuan manual menghitung ulang di dalam request; tunggu sedikit melewati batas tulis backend untuk jalur ini.
+const FREEZE_TIMEOUT_MS = 305_000
 
 const notFound = () => Response.json({ error: 'not_found', message: 'Tidak ditemukan.' }, { status: 404 })
 
@@ -67,6 +69,7 @@ export async function action({ request, params }: ActionFunctionArgs) {
     method: request.method,
     raw: text,
     headers: { 'Content-Type': 'application/json' },
+    timeoutMs: rest === 'progress/snapshots/freeze' ? FREEZE_TIMEOUT_MS : undefined,
   })
   return new Response(res.body, {
     status: res.status,

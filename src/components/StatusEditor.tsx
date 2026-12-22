@@ -1,18 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { useFetcher } from 'react-router'
 import type { StatusCell, StatusLevel } from '../lib/api'
-import { statusLabel, statusTone } from '../lib/labels'
+import { statusLabel, statusLevelIds, toneClass } from '../lib/labels'
 import { useLoad } from '../lib/useLoad'
+import { submitOverride } from '../lib/overrides'
+import { IndicatorList, indicatorsPath, type IndicatorsResponse } from './SeaEntry'
 import { Button, Badge } from './ui'
 
-type IndicatorsResponse = {
-  version: string
-  grade?: string
-  dimensions: string[]
-  levels?: Record<string, Record<string, string>>
-}
-
-// Penyunting satu sel status: koreksi status otomatis atau isian SEA manual (F2, R4–R6).
+// Penyunting satu penilaian: koreksi status otomatis atau isian SEA manual (F2, R4–R6).
 // Memakai useFetcher untuk submit di tempat; state menyimpan/tersimpan/gagal/konflik diumumkan lewat live region.
 export function StatusEditor({
   studentId,
@@ -42,7 +37,7 @@ export function StatusEditor({
   const edited = !!cell.edited
   const systemLabel = cell.system ? statusLabel[cell.system] : ''
   // Referensi indikator per grade dari workbook (R6) hanya dimuat saat dialog dibuka.
-  const ind = useLoad<IndicatorsResponse>(open && cell.aspect === 'sea' ? `/api/progress/indicators?grade=${encodeURIComponent(grade)}` : null)
+  const ind = useLoad<IndicatorsResponse>(open && cell.aspect === 'sea' ? indicatorsPath(grade) : null)
 
   useEffect(() => {
     if (fetcher.state === 'idle' && fetcher.data) {
@@ -94,10 +89,7 @@ export function StatusEditor({
 
   const pick = (next: Exclude<StatusLevel, ''>) => {
     onAnnounce(`Menyimpan ${cell.scope}…`)
-    fetcher.submit(
-      { period_key: periodKey, student_id: studentId, aspect: cell.aspect, scope_name: cell.scope, status: next },
-      { method: 'post', action: '/api/progress/overrides', encType: 'application/json' },
-    )
+    submitOverride(fetcher.submit, { periodKey, studentId, cell, status: next })
   }
 
   const levels = ind.state === 'ok' ? ind.data.levels : undefined
@@ -127,7 +119,7 @@ export function StatusEditor({
           </p>
         ) : null}
         <div className="flex flex-col gap-1.5">
-          {(['flourishing', 'on_track', 'developing', 'needs_attention'] as const).map((l, i) => (
+          {statusLevelIds.map((l, i) => (
             <button
               key={l}
               ref={i === 0 ? firstRef : undefined}
@@ -149,16 +141,7 @@ export function StatusEditor({
             </summary>
             {ind.state === 'loading' && <p className="mt-2 text-muted">Memuat referensi…</p>}
             {ind.state === 'error' && <p className="mt-2 text-muted">Referensi indikator belum tersedia.</p>}
-            {levels && (
-              <dl className="mt-2 flex flex-col gap-1.5">
-                {(['flourishing', 'on_track', 'developing', 'needs_attention'] as const).map((l) => (
-                  <div key={l}>
-                    <dt className="font-semibold">{statusLabel[l]}</dt>
-                    <dd className="text-muted">{levels[l]?.[cell.scope] ?? '–'}</dd>
-                  </div>
-                ))}
-              </dl>
-            )}
+            {levels && <IndicatorList levels={levels} scope={cell.scope} />}
           </details>
         )}
         <div className="mt-3 flex items-center justify-between gap-2">
@@ -170,18 +153,4 @@ export function StatusEditor({
       </div>
     </div>
   )
-}
-
-function toneClass(level: StatusLevel): string {
-  if (level === '') return 'border-line bg-paper text-muted'
-  switch (statusTone[level]) {
-    case 'ok':
-      return 'border-ok/30 bg-ok-bg text-ok'
-    case 'info':
-      return 'border-navy-700/20 bg-navy-50 text-navy-700'
-    case 'warn':
-      return 'border-warn/30 bg-warn-bg text-warn'
-    default:
-      return 'border-danger/30 bg-danger-bg text-danger'
-  }
 }

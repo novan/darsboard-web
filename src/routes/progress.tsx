@@ -1,6 +1,6 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useLoaderData, useNavigation, useSearchParams, type LoaderFunctionArgs, type ShouldRevalidateFunctionArgs } from 'react-router'
-import { History, Search, X } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useFetcher, useRevalidator, useLoaderData, useNavigation, useSearchParams, type LoaderFunctionArgs, type ShouldRevalidateFunctionArgs } from 'react-router'
+import { History, PenLine, Search, X } from 'lucide-react'
 import type {
   BookCell,
   EditScope,
@@ -8,20 +8,21 @@ import type {
   ProgressIntervention,
   ProgressStatusResponse,
   ProgressStudent,
-  StatusLevel,
   StudentListResponse,
 } from '../lib/api'
 import { apiGet, periodContext, toFailure } from '../lib/backend.server'
 import { useAutoRefresh } from '../lib/useAutoRefresh'
 import { useLoad } from '../lib/useLoad'
-import { finalGradesLabel, finalGradesNote, finalGradeView, fmtDateTime, historyActionLabel, normName, overallText, profileColumnsFor, ratioView, statusLabel, statusTone } from '../lib/labels'
-import { LevelDefinitions, OverallBadge, SupportTierBadge } from '../components/Recommendation'
+import { finalGradesLabel, finalGradesNote, finalGradeView, fmtDateTime, historyActionLabel, normName, profileColumnsFor, ratioView, statusLabel, statusLabelOf, statusLevelIds } from '../lib/labels'
+import { LevelDefinitions } from '../components/Recommendation'
+import { ProgressTable, type ProgressGroup } from '../components/ProgressTable'
+import { SeaPanel } from '../components/SeaEntry'
 import { StatusEditor } from '../components/StatusEditor'
 import { InterventionPanel } from '../components/InterventionPanel'
 import { Select } from '../components/Select'
 import { StudentHistory } from '../components/StudentHistory'
 import { UnitPeriodBar } from '../components/UnitPeriodBar'
-import { Badge } from '../components/ui'
+import { Badge, Button } from '../components/ui'
 
 export async function loader({ request }: LoaderFunctionArgs) {
   const ctx = await periodContext(request)
@@ -51,13 +52,9 @@ export function shouldRevalidate({ currentUrl, nextUrl, formMethod, defaultShoul
   return dataKeys.some((k) => currentUrl.searchParams.get(k) !== nextUrl.searchParams.get(k)) ? defaultShouldRevalidate : false
 }
 
-type GroupBy = 'none' | 'status' | 'subject' | 'grade'
+type GroupBy = 'none' | 'status' | 'class' | 'grade'
 
-const ASPECTS = [
-  { key: 'akademik', label: 'Akademik' },
-  { key: 'diniyyah', label: 'Diniyyah' },
-  { key: 'sea', label: 'Social-Emotional-Adab' },
-] as const
+const OVERALL_PENDING = 'Overall dihitung saat snapshot bulanan'
 
 function gradeOf(className: string): string {
   const m = /^P(\d)/i.exec(className)
@@ -71,6 +68,10 @@ function classPermission(es: EditScope | undefined, className: string) {
   return { all: false, homeroom: !!c?.homeroom, scopes: c?.scopes ?? [] }
 }
 
+function canEdit(perm: ReturnType<typeof classPermission>, aspect: string, scope: string): boolean {
+  return perm.all || perm.homeroom || perm.scopes.some((x) => x.aspect === aspect && x.scope === scope)
+}
+
 export default function Progress() {
   const data = useLoaderData<typeof loader>()
   const loading = useNavigation().state === 'loading'
@@ -79,9 +80,15 @@ export default function Progress() {
   const [query, setQuery] = useState('')
   const [className, setClassName] = useState('')
   const [openStudent, setOpenStudent] = useState<number | null>(null)
-  // Satu live region persisten untuk mengumumkan menyimpan/tersimpan/gagal/konflik (U7).
-  const [live, setLive] = useState<{ msg: string; kind: 'status' | 'alert' }>({ msg: '', kind: 'status' })
-  const announce = useCallback((msg: string, kind: 'status' | 'alert' = 'status') => setLive({ msg, kind }), [])
+  const [seaWanted, setSeaWanted] = useState(false)
+  // Satu live region persisten untuk menyimpan/tersimpan (U7). Kegagalan dikumpulkan terpisah sampai ditutup, supaya
+  // tidak tertimpa oleh simpanan berikutnya yang berhasil.
+  const [live, setLive] = useState('')
+  const [failures, setFailures] = useState<string[]>([])
+  const announce = useCallback((msg: string, kind: 'status' | 'alert' = 'status') => {
+    if (kind === 'alert') setFailures((f) => [...f, msg])
+    else setLive(msg)
+  }, [])
 
   const list = data.list
   const status = data.status
@@ -96,10 +103,12 @@ export default function Progress() {
     setParams(p)
   }
 
-  const effectiveStatus = params.get('status') ?? ''
+  const statusParam = params.get('status') ?? ''
   const effectiveGrade = params.get('grade') ?? ''
   const effectiveSubject = params.get('subject') ?? ''
-  const effectiveGroup = (params.get('group') as GroupBy | null) ?? 'none'
+  // Overall hanya ada pada bulan beku (R8), jadi filter status mengikutinya (KTD9).
+  const frozen = !!status?.snapshot
+  const groupParam = params.get('group')
 
   // Progress cells come from the frozen snapshot or the running (provisional) month.
   const students: ProgressStudent[] = useMemo(() => {
@@ -107,11 +116,19 @@ export default function Progress() {
     return []
   }, [hasProgress, status])
 
-  const allScopes = useMemo(() => {
-    const seen = new Map<string, string>()
-    for (const s of students) for (const c of s.cells) if (!seen.has(`${c.aspect}|${c.scope}`)) seen.set(`${c.aspect}|${c.scope}`, c.scope)
-    return [...seen.entries()].map(([k, name]) => ({ key: k, name }))
-  }, [students])
+  const columns = status?.columns ?? []
+
+  // Mode Isi SEA (KTD10): satu kelas dipilih dan aktor boleh mengisi minimal satu dimensi SEA di kelas itu.
+  const seaScopes = columns.find((c) => c.aspect === 'sea')?.scopes ?? []
+  const perm = classPermission(status?.edit_scope, className)
+  const seaDimensions = className ? seaScopes.filter((d) => canEdit(perm, 'sea', d)) : []
+  const es = status?.edit_scope
+  const editsSeaSomewhere = !!es && (es.all || Object.values(es.classes).some((c) => c.homeroom || c.scopes.some((x) => x.aspect === 'sea')))
+  const seaMode = seaWanted && seaDimensions.length > 0
+  // Selama mengisi, abaikan filter dan kelompok status: isian mengubah Overall sehingga baris bisa pindah atau hilang.
+  const effectiveStatus = seaMode ? '' : statusParam
+  const effectiveGroup: GroupBy =
+    groupParam === 'class' || groupParam === 'grade' || (groupParam === 'status' && !seaMode) ? groupParam : 'none'
 
   const shown = useMemo(() => {
     const q = normName(query.trim())
@@ -119,19 +136,13 @@ export default function Progress() {
       if (className && s.class !== className) return false
       if (q && !normName(s.name).includes(q)) return false
       if (effectiveStatus) {
-        if (effectiveStatus === 'needs_attention') {
-          if (s.overall !== 'needs_attention' && s.needs_attention === 0) return false
-        } else if (s.overall !== effectiveStatus) return false
+        const match = frozen ? s.overall === effectiveStatus : s.cells.some((c) => c.status === effectiveStatus)
+        if (!match) return false
       }
       if (effectiveGrade && gradeOf(s.class) !== effectiveGrade) return false
-      if (effectiveSubject) {
-        const [aspect, scope] = effectiveSubject.split('|')
-        const cell = s.cells.find((c) => c.aspect === aspect && c.scope === scope)
-        if (!cell || cell.status === '') return false
-      }
       return true
     })
-  }, [students, className, query, effectiveStatus, effectiveGrade, effectiveSubject])
+  }, [students, className, query, effectiveStatus, effectiveGrade, frozen])
 
   const grades = useMemo(() => {
     const set = new Set<string>()
@@ -147,20 +158,20 @@ export default function Progress() {
     [students],
   )
   const gradeOptions = [{ value: '', label: 'Semua grade' }, ...grades.map((g) => ({ value: g, label: g }))]
-  const subjectOptions = [{ value: '', label: 'Semua mapel/dimensi' }, ...allScopes.map((s) => ({ value: s.key, label: s.name }))]
-  const statusOptions = [
-    { value: '', label: 'Semua status' },
-    { value: 'flourishing', label: 'Flourishing' },
-    { value: 'on_track', label: 'On Track' },
-    { value: 'developing', label: 'Developing' },
-    { value: 'needs_attention', label: 'Needs Attention' },
+  const subjectOptions = [
+    { value: '', label: 'Semua mapel/dimensi' },
+    ...columns.flatMap((c) => c.scopes.map((scope) => ({ value: `${c.aspect}|${scope}`, label: scope }))),
   ]
+  const statusOptions = [{ value: '', label: 'Semua status' }, ...statusLevelIds.map((l) => ({ value: l, label: statusLabel[l] }))]
   const groupOptions = [
     { value: 'none', label: 'Tanpa pengelompokan' },
-    { value: 'status', label: 'Kelompokkan per Progress Status' },
-    { value: 'subject', label: 'Kelompokkan per Mata Pelajaran' },
-    { value: 'grade', label: 'Kelompokkan per Grade' },
+    ...(seaMode ? [] : [{ value: 'status', label: 'Progress Status' }]),
+    { value: 'class', label: 'Kelas' },
+    { value: 'grade', label: 'Grade' },
   ]
+
+  const classStudents = students.filter((s) => s.class === className)
+  const seaDone = classStudents.filter((s) => seaScopes.every((d) => s.cells.some((c) => c.aspect === 'sea' && c.scope === d && c.status !== ''))).length
 
   if (!data.periods) {
     return (
@@ -175,46 +186,57 @@ export default function Progress() {
   const statusLevels = status?.levels ?? list?.status_levels ?? []
   const selectedPeriod = data.periods.periods.find((p) => p.key === data.period)
   const isTerm = selectedPeriod?.kind === 'term'
+  const freezeButton = status?.freezable ? (
+    <FreezeButton key={data.period} period={data.period} label={selectedPeriod?.label ?? data.period} onAnnounce={announce} />
+  ) : null
 
-  // Grouped rows: for status/grade groups each group holds whole students; for subject groups rows are (student, cell).
-  type GroupCell = { aspect: string; scope: string; status: Exclude<StatusLevel, ''> }
-  type Group = { key: string; label: string; rows: { s: ProgressStudent; cell?: GroupCell }[] }
-  let groups: Group[] = []
-  if (effectiveGroup === 'status' || effectiveGroup === 'grade') {
-    const map = new Map<string, Group>()
-    const order: string[] = []
-    for (const s of shown) {
-      const key = effectiveGroup === 'status' ? s.overall || 'none' : gradeOf(s.class) || '–'
-      const label = effectiveGroup === 'status' ? overallText(s.overall, s.needs_attention) : `Grade ${key}`
-      if (!map.has(key)) {
-        map.set(key, { key, label, rows: [] })
-        order.push(key)
-      }
-      map.get(key)!.rows.push({ s })
+  // Kelompok Progress Status: bila satu mapel/dimensi dipilih, ikut status di kolom itu; bila tidak, murid tampil di
+  // setiap status yang ia miliki di kolom mana pun (tidak bergantung pada Overall, jadi berlaku juga di bulan berjalan).
+  const [subjectAspect, subjectScope] = effectiveSubject.split('|')
+  const groupsOf = (s: ProgressStudent): { key: string; label: string }[] => {
+    if (effectiveGroup === 'status') {
+      const cells = effectiveSubject ? s.cells.filter((c) => c.aspect === subjectAspect && c.scope === subjectScope) : s.cells
+      const levels = [...new Set(cells.map((c) => c.status).filter((l) => l !== ''))]
+      return (levels.length > 0 ? levels : ['' as const]).map((l) => ({
+        key: l || 'none',
+        label: subjectScope ? `${subjectScope} · ${statusLabelOf(l)}` : statusLabelOf(l),
+      }))
     }
-    const rank = (k: string) => (k === 'needs_attention' ? 0 : k === 'developing' ? 1 : k === 'on_track' ? 2 : k === 'flourishing' ? 3 : 4)
-    order.sort((a, b) => (effectiveGroup === 'status' ? rank(a) - rank(b) : a.localeCompare(b)))
-    groups = order.map((k) => map.get(k)!)
-  } else if (effectiveGroup === 'subject') {
-    for (const sc of allScopes) {
-      const [aspect, scope] = sc.key.split('|')
-      const rows: Group['rows'] = []
-      for (const s of shown) {
-        const c = s.cells.find((x) => x.aspect === aspect && x.scope === scope)
-        if (c && c.status !== '') rows.push({ s, cell: { aspect, scope, status: c.status } })
-      }
-      if (rows.length > 0) groups.push({ key: sc.key, label: sc.name, rows })
-    }
-  } else {
-    groups = [{ key: 'all', label: '', rows: shown.map((s) => ({ s })) }]
+    const grade = gradeOf(s.class)
+    if (effectiveGroup === 'grade') return [{ key: grade || '–', label: `Grade ${grade || '–'}` }]
+    if (effectiveGroup === 'class') return [{ key: s.class, label: [grade && `Grade ${grade}`, s.class].filter(Boolean).join(' · ') }]
+    return [{ key: 'all', label: '' }]
   }
+  const groupMap = new Map<string, ProgressGroup>()
+  for (const s of shown) {
+    for (const g of groupsOf(s)) {
+      if (!groupMap.has(g.key)) groupMap.set(g.key, { ...g, students: [] })
+      groupMap.get(g.key)!.students.push(s)
+    }
+  }
+  // Urutan kelompok status: level terendah dulu, "belum ada data" terakhir.
+  const rank = (k: string) => {
+    const i = (statusLevelIds as readonly string[]).indexOf(k)
+    return i < 0 ? statusLevelIds.length : statusLevelIds.length - 1 - i
+  }
+  const groups = [...groupMap.values()].sort((a, b) => (effectiveGroup === 'status' ? rank(a.key) - rank(b.key) : a.key.localeCompare(b.key)))
 
   return (
     <div className="flex flex-col gap-4">
       <UnitPeriodBar periods={data.periods} unit={data.unit} period={data.period} loading={loading} />
-      <p role={live.kind} aria-live="polite" className="sr-only">
-        {live.msg}
+      <p role="status" aria-live="polite" className="sr-only">
+        {live}
       </p>
+      {failures.length > 0 && (
+        <div role="alert" className="fixed bottom-4 left-1/2 z-50 flex max-h-40 -translate-x-1/2 flex-col gap-1 overflow-y-auto rounded-lg border border-danger/30 bg-danger-bg px-4 py-2 text-sm font-semibold text-danger shadow-lg">
+          {failures.map((m, i) => (
+            <span key={i}>{m}</span>
+          ))}
+          <button type="button" className="self-end underline" onClick={() => setFailures([])}>
+            Tutup
+          </button>
+        </div>
+      )}
 
       {(data.listError || data.statusError) && (
         <p role="alert" className="rounded-lg border border-danger/30 bg-danger-bg p-4 text-danger">
@@ -238,6 +260,8 @@ export default function Progress() {
         </p>
       )}
 
+      {isSD && !isTerm && !hasProgress && freezeButton}
+
       {isSD && !isTerm && hasProgress && (
         <div className={`flex flex-col gap-4 ${loading ? 'opacity-60 transition-opacity' : ''}`}>
           <section aria-labelledby="judul-progress" className="flex flex-wrap items-center gap-2">
@@ -249,6 +273,7 @@ export default function Progress() {
             ) : (
               status?.frozen_at && <Badge tone="info">beku · {fmtDateTime(status.frozen_at)}</Badge>
             )}
+            {freezeButton}
           </section>
 
           <div className="flex flex-wrap items-end gap-3">
@@ -266,114 +291,47 @@ export default function Progress() {
               </span>
             </label>
             <Select label="Kelas" value={className} groups={[{ label: 'Kelas', options: classOptions }]} onChange={setClassName} />
-            <Select label="Progress Status" value={effectiveStatus} groups={[{ label: 'Status', options: statusOptions }]} onChange={(v) => setParam('status', v)} />
+            <Select label={frozen ? 'Overall' : 'Memiliki status'} value={effectiveStatus} groups={[{ label: 'Status', options: statusOptions }]} onChange={(v) => setParam('status', v)} />
             <Select label="Grade" value={effectiveGrade} groups={[{ label: 'Grade', options: gradeOptions }]} onChange={(v) => setParam('grade', v)} />
             <Select label="Mapel/dimensi" value={effectiveSubject} groups={[{ label: 'Mapel/dimensi', options: subjectOptions }]} onChange={(v) => setParam('subject', v)} />
             <Select label="Pengelompokan" value={effectiveGroup} groups={[{ label: 'Pengelompokan', options: groupOptions }]} onChange={(v) => setParam('group', v === 'none' ? '' : v)} />
-          </div>
-
-          <section className="overflow-hidden rounded-xl border border-line bg-white" aria-label="Tabel Progress Status">
-            <p className="border-b border-line bg-paper px-4 py-2 text-sm text-muted" role="status">
-              Menampilkan {shown.length} dari {students.length} murid
-            </p>
-            {shown.length === 0 ? (
-              <p className="px-4 py-6 text-sm text-muted">Tidak ada murid yang cocok dengan pilihan ini.</p>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[900px] border-collapse text-sm">
-                  <thead>
-                    <tr className="border-b border-line text-left text-xs uppercase tracking-wide text-muted">
-                      <th scope="col" className="sticky left-0 z-10 bg-white px-4 py-2">Murid</th>
-                      <th scope="col" className="px-2 py-2">Kelas</th>
-                      {ASPECTS.map((a) => (
-                        <th key={a.key} scope="col" className="border-l border-line px-2 py-2">{a.label}</th>
-                      ))}
-                      <th scope="col" className="border-l border-line px-2 py-2">Overall</th>
-                      <th scope="col" className="border-l border-line px-2 py-2">Support Tier</th>
-                      <th scope="col" className="px-4 py-2"><span className="sr-only">Detail</span></th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {groups.map((g) => (
-                      <Fragment key={`g-${g.key}`}>
-                        {g.label && (
-                          <tr className="border-b border-line bg-paper">
-                            <th colSpan={8} scope="colgroup" className="px-4 py-1.5 text-left text-xs font-extrabold text-navy-900">
-                              {g.label} <span className="font-normal text-muted">({g.rows.length} murid)</span>
-                            </th>
-                          </tr>
-                        )}
-                        {g.rows.map(({ s, cell }, idx) => (
-                          <tr key={`${g.key}-${s.id}-${idx}`} className="border-b border-line last:border-b-0 align-top">
-                            <th scope="row" className="sticky left-0 z-10 bg-white px-4 py-2 text-left font-semibold">
-                              <button onClick={() => setOpenStudent(s.id)} className="text-left text-navy-700 hover:underline focus-visible:outline-2 focus-visible:outline-navy-700">
-                                {s.name}
-                              </button>
-                              <span className="sr-only">{` · ${s.class}`}</span>
-                            </th>
-                            <td className="whitespace-nowrap px-2 py-2 text-muted">{s.class}</td>
-                            {cell ? (
-                              <>
-                                <td className="border-l border-line px-2 py-2" colSpan={5}>
-                                  <Badge tone={statusTone[cell.status]}>{statusLabel[cell.status]}</Badge>
-                                  <span className="ml-2 text-xs text-muted">{cell.scope}</span>
-                                  {s.support_tier && <span className="ml-2"><SupportTierBadge tier={s.support_tier} compact /></span>}
-                                </td>
-                              </>
-                            ) : (
-                              ASPECTS.map((a) => {
-                                const cells = s.cells.filter((c) => c.aspect === a.key)
-                                return (
-                                  <td key={a.key} className="border-l border-line px-2 py-1.5 align-top">
-                                    {cells.length === 0 ? (
-                                      <span className="text-xs text-muted">–</span>
-                                    ) : (
-                                      <div className="flex flex-wrap gap-1">
-                                        {cells.map((c) => (
-                                          <span key={c.scope} className="inline-flex items-center gap-1" title={`${c.scope}: ${c.status === '' ? 'Belum ada data' : statusLabel[c.status]}`}>
-                                            <span className="text-[10px] text-muted">{c.scope}</span>
-                                            <span className="sr-only">: </span>
-                                            <Badge tone={c.status === '' ? 'neutral' : statusTone[c.status]}>
-                                              {c.status === '' ? '–' : statusLabel[c.status]}
-                                              {c.edited ? ' · koreksi' : ''}
-                                            </Badge>
-                                          </span>
-                                        ))}
-                                      </div>
-                                    )}
-                                  </td>
-                                )
-                              })
-                            )}
-                            {!cell && (
-                              <>
-                                <td className="border-l border-line px-2 py-2">
-                                  <span title={overallText(s.overall, s.needs_attention)}>
-                                    <OverallBadge level={s.overall} needs={s.needs_attention} />
-                                  </span>
-                                </td>
-                                <td className="border-l border-line px-2 py-2">
-                                  {s.support_tier ? <SupportTierBadge tier={s.support_tier} compact /> : <span className="text-muted">–</span>}
-                                </td>
-                              </>
-                            )}
-                            <td className="px-4 py-2 text-right">
-                              <button
-                                onClick={() => setOpenStudent(s.id)}
-                                className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-bold text-navy-700 hover:bg-navy-50 focus-visible:outline-2 focus-visible:outline-navy-700"
-                              >
-                                <History className="h-3 w-3" aria-hidden /> Detail
-                              </button>
-                            </td>
-                          </tr>
-                        ))}
-                      </Fragment>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+            {seaDimensions.length > 0 && (
+              <Button type="button" variant={seaMode ? 'primary' : 'ghost'} aria-pressed={seaMode} onClick={() => setSeaWanted(!seaMode)}>
+                <PenLine className="h-4 w-4" aria-hidden /> Isi SEA
+              </Button>
             )}
-          </section>
+          </div>
+          {!className && editsSeaSomewhere && <p className="text-xs text-muted">Pilih satu kelas untuk mengisi SEA.</p>}
+
+          <div className="flex flex-col-reverse gap-4 xl:flex-row xl:items-start">
+            <section className="min-w-0 flex-1 overflow-hidden rounded-xl border border-line bg-white" aria-label="Tabel Progress Status">
+              <p className="border-b border-line bg-paper px-4 py-2 text-sm text-muted" role="status">
+                Menampilkan {shown.length} dari {students.length} murid
+              </p>
+              {shown.length === 0 ? (
+                <p className="px-4 py-6 text-sm text-muted">Tidak ada murid yang cocok dengan pilihan ini.</p>
+              ) : (
+                <ProgressTable
+                  columns={columns}
+                  groups={groups}
+                  highlight={effectiveSubject}
+                  overallNote={frozen ? 'Belum ada data' : OVERALL_PENDING}
+                  onOpen={setOpenStudent}
+                  sea={seaMode ? { periodKey: data.period, dimensions: seaDimensions, onAnnounce: announce } : null}
+                />
+              )}
+            </section>
+            {seaMode && (
+              <SeaPanel
+                key={className}
+                grade={gradeOf(className)}
+                dimensions={seaDimensions}
+                done={seaDone}
+                total={classStudents.length}
+                provisional={!!status?.provisional}
+              />
+            )}
+          </div>
 
           <LevelDefinitions levels={statusLevels} />
         </div>
@@ -396,7 +354,37 @@ export default function Progress() {
   )
 }
 
-// Drawer detail murid: sel status + editor, intervensi, riwayat singkat, profil belajar, nilai akhir GK, skor per sel.
+// Bekukan snapshot manual (R9): cadangan bila penjadwal gagal. Alasan penolakan dari backend ditampilkan apa adanya.
+function FreezeButton({ period, label, onAnnounce }: { period: string; label: string; onAnnounce: (msg: string, kind?: 'status' | 'alert') => void }) {
+  const fetcher = useFetcher<{ error?: string; message?: string }>()
+  const { revalidate } = useRevalidator()
+  // Aksi yang ditolak (4xx/5xx) tidak memuat ulang data sendiri, padahal bulan itu bisa jadi sudah beku.
+  useEffect(() => {
+    if (fetcher.data?.error) void revalidate()
+  }, [fetcher.data, revalidate])
+  const error = fetcher.data?.error ? (fetcher.data.message ?? 'Gagal membekukan snapshot.') : ''
+  useEffect(() => {
+    if (fetcher.data && !fetcher.data.error) onAnnounce(`Snapshot ${label} dibekukan.`)
+  }, [fetcher.data, label, onAnnounce])
+  const freeze = () => {
+    if (!window.confirm(`Bekukan snapshot ${label}? Status sistem bulan ini akan dikunci dan Tier 2 otomatis dibuka.`)) return
+    fetcher.submit({ period_key: period }, { method: 'post', action: '/api/progress/snapshots/freeze', encType: 'application/json' })
+  }
+  return (
+    <span className="flex flex-wrap items-center gap-2">
+      <Button type="button" variant="ghost" onClick={freeze} disabled={fetcher.state !== 'idle'}>
+        {fetcher.state !== 'idle' ? 'Membekukan…' : `Bekukan snapshot ${label}`}
+      </Button>
+      {error && (
+        <span role="alert" className="text-xs font-semibold text-danger">
+          {error}
+        </span>
+      )}
+    </span>
+  )
+}
+
+// Drawer detail murid: penilaian + editor, intervensi, riwayat singkat, profil belajar, nilai akhir GK, skor per mapel.
 function StudentDetail({
   id,
   list,
@@ -448,14 +436,13 @@ function StudentDetail({
   }, [onClose])
 
   const cellAllow = (aspect: string, scope: string) => {
-    if (perm.all || perm.homeroom) return { ok: true, reason: '' }
-    if (perm.scopes.some((x) => x.aspect === aspect && x.scope === scope)) return { ok: true, reason: '' }
+    if (canEdit(perm, aspect, scope)) return { ok: true, reason: '' }
     if (perm.scopes.length === 0) return { ok: false, reason: 'Anda tidak mengajar murid ini.' }
     return { ok: false, reason: 'Bukan mapel yang Anda ajar di kelas ini.' }
   }
 
   const cells = progress?.cells ?? []
-  // Sel Needs Attention (Akademik/Diniyyah) tanpa intervensi terbuka: tawarkan buat intervensi (mis. bulan berjalan).
+  // Status Needs Attention (Akademik/Diniyyah) tanpa intervensi terbuka: tawarkan buat intervensi (mis. bulan berjalan).
   const needsAttentionCells = cells.filter(
     (c) => (c.aspect === 'akademik' || c.aspect === 'diniyyah') && c.status === 'needs_attention' && !openInterventions.some((i) => i.aspect === c.aspect && i.scope === c.scope),
   )
@@ -476,7 +463,7 @@ function StudentDetail({
               <h2 className="text-lg font-extrabold text-navy-900">{s?.name ?? progress?.name ?? 'Detail murid'}</h2>
               <p className="text-sm text-muted">
                 {className}
-                {progress?.overall ? ` · Overall: ${overallText(progress.overall, progress.needs_attention)}` : ''}
+                {progress?.overall ? ` · Overall: ${statusLabel[progress.overall]}` : ''}
               </p>
             </div>
             <div className="flex items-center gap-1">
@@ -495,10 +482,10 @@ function StudentDetail({
                 <h3 className="mb-1 text-xs font-bold uppercase tracking-wide text-muted">Progress Status</h3>
                 <p className="mb-1 text-xs text-muted">
                   {perm.all
-                    ? 'Klik sel untuk mengoreksi status atau mengisi SEA.'
+                    ? 'Klik penilaian untuk mengoreksi status atau mengisi SEA.'
                     : perm.homeroom
-                      ? 'Wali kelas: semua sel kelas ini bisa diubah.'
-                      : 'Klik sel yang boleh Anda ubah untuk mengoreksi status atau mengisi SEA.'}
+                      ? 'Wali kelas: semua penilaian kelas ini bisa diubah.'
+                      : 'Klik penilaian yang boleh Anda ubah untuk mengoreksi status atau mengisi SEA.'}
                 </p>
                 <div className="flex flex-wrap gap-1.5">
                   {cells.map((c) => {
@@ -525,7 +512,7 @@ function StudentDetail({
               <h3 className="text-xs font-bold uppercase tracking-wide text-muted">Support Tier & intervensi</h3>
               {ivLoad.state === 'error' && <p className="text-xs text-danger">Gagal memuat intervensi.</p>}
               {ivLoad.state === 'ok' && allInterventions.length === 0 && createFor === '' && (
-                <p className="text-xs text-muted">Belum ada intervensi. Murid ini belum punya sel Needs Attention pada Akademik/Diniyyah.</p>
+                <p className="text-xs text-muted">Belum ada intervensi. Murid ini belum punya status Needs Attention pada Akademik/Diniyyah.</p>
               )}
               {openInterventions.map((iv) => {
                 const allow = cellAllow(iv.aspect, iv.scope)
@@ -545,7 +532,7 @@ function StudentDetail({
               })}
               {needsAttentionCells.length > 0 && (
                 <div className="flex flex-col gap-2 rounded-lg border border-line p-3">
-                  <p className="text-xs text-muted">Sel Needs Attention tanpa intervensi terbuka:</p>
+                  <p className="text-xs text-muted">Status Needs Attention tanpa intervensi terbuka:</p>
                   <div className="flex flex-wrap gap-2">
                     {needsAttentionCells.map((c) => {
                       const key = `${c.aspect}|${c.scope}`

@@ -25,7 +25,7 @@ export async function clearSessionHeaders(): Promise<HeadersInit> {
   return { 'Set-Cookie': await sessionCookie.serialize('', { maxAge: 0 }) }
 }
 
-type Init = { method?: string; json?: unknown; raw?: string; headers?: Record<string, string> }
+type Init = { method?: string; json?: unknown; raw?: string; headers?: Record<string, string>; timeoutMs?: number }
 
 // Meneruskan permintaan ke backend. IP klien asli diteruskan lewat X-Forwarded-For (dari Caddy) untuk pembatas login.
 export async function backendFetch(request: Request, path: string, init: Init = {}): Promise<Response> {
@@ -47,7 +47,7 @@ export async function backendFetch(request: Request, path: string, init: Init = 
       method: init.method ?? 'GET',
       headers,
       body,
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: AbortSignal.timeout(init.timeoutMs ?? TIMEOUT_MS),
     })
   } catch {
     return Response.json({ error: 'backend_unreachable', message: 'Backend tidak bisa dihubungi.' }, { status: 502 })

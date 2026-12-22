@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { Loader2 } from 'lucide-react'
+import { tones, type Tone } from '../lib/tones'
 
 export function Spinner({ label = 'Memuat…' }: { label?: string }) {
   return (
@@ -13,14 +14,6 @@ export function Card({ children, className = '' }: { children: ReactNode; classN
   return <section className={`rounded-xl border border-line bg-white p-4 shadow-sm ${className}`}>{children}</section>
 }
 
-type Tone = 'neutral' | 'ok' | 'warn' | 'danger' | 'info'
-const tones: Record<Tone, string> = {
-  neutral: 'bg-paper text-muted border-line',
-  ok: 'bg-ok-bg text-ok border-ok/30',
-  warn: 'bg-warn-bg text-warn border-warn/30',
-  danger: 'bg-danger-bg text-danger border-danger/30',
-  info: 'bg-navy-50 text-navy-700 border-navy-700/20',
-}
 
 // Lencana selalu memuat teks; warna hanya penegas.
 export function Badge({ children, tone = 'neutral', icon }: { children: ReactNode; tone?: Tone; icon?: ReactNode }) {

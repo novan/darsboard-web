@@ -1,4 +1,5 @@
 import type { ClassCell, Component, ColumnKey, FinalGrade, FinalGradesInfo, ProfileMin, Ratio, StatusLevel } from './api'
+import { tones } from './tones'
 
 export const columnMeta: Record<ColumnKey, { title: string; hint: string; action: string }> = {
   murid: {
@@ -105,7 +106,7 @@ export function pointsDelta(cur?: number, prev?: number): number {
 }
 
 // Progress Status: metadata empat level dari workbook Student Indicators (R1, R3). Label Inggris dipakai verbatim
-// sebagai istilah produk workbook; "Belum ada data" untuk sel/Overall kosong.
+// sebagai istilah produk workbook; "Belum ada data" untuk penilaian/Overall kosong.
 
 export const statusTone: Record<Exclude<StatusLevel, ''>, 'ok' | 'info' | 'warn' | 'danger'> = {
   flourishing: 'ok',
@@ -121,10 +122,11 @@ export const statusLabel: Record<Exclude<StatusLevel, ''>, string> = {
 }
 export const statusLabelOf = (l: StatusLevel): string => (l === '' ? 'Belum ada data' : statusLabel[l])
 
-// Overall: majority with Needs Attention count badge (R8, KD3). Level empty = "Belum ada data".
-export function overallText(level: StatusLevel, needs: number): string {
-  const base = statusLabelOf(level)
-  return needs > 0 && level !== 'needs_attention' ? `${base} · ${needs} Needs Attention` : base
+export const statusLevelIds = ['flourishing', 'on_track', 'developing', 'needs_attention'] as const
+
+// Warna latar/teks satu level untuk kontrol yang bukan Badge (tombol pilihan, dropdown).
+export function toneClass(level: StatusLevel): string {
+  return tones[level === '' ? 'neutral' : statusTone[level]]
 }
 
 // Pencarian nama: tanpa huruf besar dan tanpa tanda diakritik.

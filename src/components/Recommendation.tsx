@@ -79,16 +79,6 @@ export function SupportTierBadge({ tier, compact = false }: { tier: SupportTier;
   )
 }
 
-// Penanda overall: level + badge penghitung Needs Attention (R8, KD3).
-export function OverallBadge({ level, needs }: { level: StatusLevel; needs: number }) {
-  return (
-    <span className="inline-flex flex-wrap items-center gap-1">
-      <StatusBadge level={level} />
-      {needs > 0 && level !== 'needs_attention' && <Badge tone="danger">{needs} Needs Attention</Badge>}
-    </span>
-  )
-}
-
 // Penjelasan definisi keempat level (R3) dari config/indicators.yaml. Dipakai panel "Cara membaca level".
 export function LevelDefinitions({ levels }: { levels: StatusLevelDef[] }) {
   const [open, setOpen] = useState(false)

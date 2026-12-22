@@ -216,7 +216,7 @@ export type StatusLevel = 'flourishing' | 'on_track' | 'developing' | 'needs_att
 // Definisi satu level dari workbook Student Indicators (R1, R3).
 export type StatusLevelDef = { id: string; label: string; definition: string }
 
-// Satu sel status: satu mapel (akademik/diniyyah) atau satu dimensi SEA.
+// Satu penilaian: status satu mapel (akademik/diniyyah) atau satu dimensi SEA.
 export type StatusCell = {
   aspect: 'akademik' | 'diniyyah' | 'sea'
   scope: string
@@ -244,10 +244,9 @@ export type StudentListItem = {
   assessed: number
   behind: number
   behind_scopes: string[]
-  // Progress Status: sel per aspek/mapel/dimensi, Overall (mayoritas + badge), dan Support Tier terbuka.
+  // Progress Status: status per mapel/dimensi, Overall (mayoritas), dan Support Tier terbuka.
   cells: StatusCell[]
   overall: StatusLevel
-  needs_attention: number
   status_assessed: number
   support_tier?: SupportTier
   subjects: Record<string, BookCell>
@@ -279,7 +278,7 @@ export type StudentListResponse = {
   status_levels: StatusLevelDef[]
 }
 
-// Snapshot Progress Status bulanan yang sudah beku (fase 1: sel sistem; overlays guru bisa ada di fase 2).
+// Progress Status satu murid pada satu bulan. overall kosong selama bulan itu belum dibekukan.
 export type ProgressStudent = {
   id: number
   name: string
@@ -287,7 +286,6 @@ export type ProgressStudent = {
   class_id?: number
   cells: StatusCell[]
   overall: StatusLevel
-  needs_attention: number
   assessed: number
   support_tier?: SupportTier
   no_longer_needed?: boolean
@@ -300,6 +298,9 @@ export type EditScope = {
   classes: Record<string, { homeroom: boolean; scopes: { aspect: string; scope: string }[] }>
 }
 
+// Urutan kolom workbook, dikirim backend.
+export type ProgressColumn = { aspect: StatusCell['aspect']; scopes: string[] }
+
 export type ProgressStatusResponse = {
   snapshot: boolean
   provisional?: boolean
@@ -310,6 +311,9 @@ export type ProgressStatusResponse = {
   aspects: string[]
   dimensions: string[]
   edit_scope?: EditScope
+  columns: ProgressColumn[]
+  // Hanya manajemen: bulan sudah selesai dan belum punya snapshot.
+  freezable?: boolean
 }
 
 // Rekaman intervensi Support Tier (R12–R15).
