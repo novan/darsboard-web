@@ -4,7 +4,7 @@ import type { StatusCell, StatusLevel } from '../lib/api'
 import { statusLabel, statusLevelIds, toneClass } from '../lib/labels'
 import { useLoad } from '../lib/useLoad'
 import { submitOverride } from '../lib/overrides'
-import { IndicatorList, indicatorsPath, type IndicatorsResponse } from './SeaEntry'
+import { IndicatorList, indicatorsPath, type IndicatorsResponse } from './StatusEntry'
 import { Button, Badge } from './ui'
 
 // Penyunting satu penilaian: koreksi status otomatis atau isian SEA manual (F2, R4–R6).

@@ -28,30 +28,58 @@ export function IndicatorList({ levels, scope }: { levels: Record<string, Record
   )
 }
 
-// Panel di samping tabel saat mode Isi SEA: penghitung kelengkapan dan referensi indikator grade kelas itu.
-export function SeaPanel({
+// Panel di samping tabel saat mode Isi status: penghitung kelengkapan kelas itu dan panduan mengisi per aspek.
+export function EntryPanel({
   grade,
+  subjects,
   dimensions,
-  done,
+  seaDone,
   total,
   provisional,
 }: {
   grade: string
-  // Dimensi yang boleh diisi aktor di kelas ini.
+  // Mapel Diniyyah yang boleh diisi aktor di kelas ini, dengan jumlah murid yang statusnya sudah ada.
+  subjects: { scope: string; filled: number }[]
+  // Dimensi SEA yang boleh diisi aktor di kelas ini, dan jumlah murid yang semua dimensi itu sudah terisi.
   dimensions: string[]
-  done: number
+  seaDone: number
   total: number
   provisional: boolean
 }) {
+  return (
+    <aside aria-label="Panduan mengisi status" className="flex flex-col gap-2 rounded-xl border border-line bg-white p-3 text-xs xl:w-72 xl:shrink-0">
+      {provisional && <p className="rounded-lg bg-warn-bg px-2 py-1 text-warn">Bulan berjalan: isian disimpan sebagai draf.</p>}
+      {subjects.length > 0 && (
+        <section className="flex flex-col gap-1">
+          <h3 className="font-bold uppercase tracking-wide text-muted">Diniyyah</h3>
+          <ul role="status" className="text-sm font-extrabold text-navy-900">
+            {subjects.map((x) => (
+              <li key={x.scope}>
+                {x.scope}: {x.filled} dari {total} murid terisi
+              </li>
+            ))}
+          </ul>
+          <p className="text-muted">
+            Status terisi otomatis dari Skolu atau Guru Kreator. Isi yang masih kosong, dan ubah hanya bila keliru. Status yang
+            Anda pilih menggantikan status otomatis untuk bulan ini.
+          </p>
+        </section>
+      )}
+      {dimensions.length > 0 && <SeaGuide grade={grade} dimensions={dimensions} done={seaDone} total={total} />}
+    </aside>
+  )
+}
+
+function SeaGuide({ grade, dimensions, done, total }: { grade: string; dimensions: string[]; done: number; total: number }) {
   const ind = useLoad<IndicatorsResponse>(indicatorsPath(grade))
   const levels = ind.state === 'ok' ? ind.data.levels : undefined
   return (
-    <aside aria-label="Panduan mengisi SEA" className="flex flex-col gap-2 rounded-xl border border-line bg-white p-3 text-xs xl:w-72 xl:shrink-0">
+    <section className="flex flex-col gap-2">
+      <h3 className="font-bold uppercase tracking-wide text-muted">Social-Emotional-Adab</h3>
       <p role="status" className="text-sm font-extrabold text-navy-900">
-        {done} dari {total} murid sudah dinilai SEA
+        {done} dari {total} murid sudah dinilai {dimensions.length === 1 ? dimensions[0] : 'SEA'}
       </p>
-      {provisional && <p className="rounded-lg bg-warn-bg px-2 py-1 text-warn">Bulan berjalan: isian disimpan sebagai draf.</p>}
-      <h3 className="font-bold uppercase tracking-wide text-muted">Referensi indikator · grade {grade}</h3>
+      <h4 className="font-bold text-muted">Referensi indikator · grade {grade}</h4>
       {ind.state === 'loading' && <p className="text-muted">Memuat referensi…</p>}
       {ind.state === 'error' && <p className="text-muted">Referensi indikator belum tersedia.</p>}
       {levels &&
@@ -61,13 +89,13 @@ export function SeaPanel({
             <IndicatorList levels={levels} scope={d} />
           </details>
         ))}
-    </aside>
+    </section>
   )
 }
 
-// Dropdown satu penilaian SEA. Nilai yang tampil selalu status dari server, kecuali selama isian ini sedang dikirim,
+// Dropdown satu penilaian (mapel Diniyyah atau dimensi SEA). Nilai yang tampil selalu status dari server, kecuali selama isian ini sedang dikirim,
 // sehingga kegagalan simpan otomatis mengembalikan pilihan lama.
-export function SeaSelect({
+export function StatusSelect({
   studentId,
   studentName,
   periodKey,

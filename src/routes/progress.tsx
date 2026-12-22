@@ -17,7 +17,7 @@ import { useLoad } from '../lib/useLoad'
 import { finalGradesLabel, finalGradesNote, finalGradeView, fmtDateTime, historyActionLabel, normName, profileColumnsFor, ratioView, statusLabel, statusLabelOf, statusLevelIds } from '../lib/labels'
 import { LevelDefinitions } from '../components/Recommendation'
 import { ProgressTable, type ProgressGroup } from '../components/ProgressTable'
-import { SeaPanel } from '../components/SeaEntry'
+import { EntryPanel } from '../components/StatusEntry'
 import { StatusEditor } from '../components/StatusEditor'
 import { InterventionPanel } from '../components/InterventionPanel'
 import { Select } from '../components/Select'
@@ -83,7 +83,7 @@ export default function Progress() {
   const [query, setQuery] = useState('')
   const [className, setClassName] = useState('')
   const [openStudent, setOpenStudent] = useState<number | null>(null)
-  const [seaWanted, setSeaWanted] = useState(false)
+  const [entryWanted, setEntryWanted] = useState(false)
   // Satu live region persisten untuk menyimpan/tersimpan (U7). Kegagalan dikumpulkan terpisah sampai ditutup, supaya
   // tidak tertimpa oleh simpanan berikutnya yang berhasil.
   const [live, setLive] = useState('')
@@ -121,17 +121,18 @@ export default function Progress() {
 
   const columns = status?.columns ?? []
 
-  // Mode Isi SEA (KTD10): satu kelas dipilih dan aktor boleh mengisi minimal satu dimensi SEA di kelas itu.
-  const seaScopes = columns.find((c) => c.aspect === 'sea')?.scopes ?? []
+  // Mode Isi status (KTD10): satu kelas dipilih dan aktor boleh mengisi minimal satu mapel Diniyyah atau dimensi SEA di
+  // kelas itu. Akademik tetap hanya dikoreksi dari detail murid.
+  const entryColumns = columns.filter((c) => c.aspect !== 'akademik').flatMap((c) => c.scopes.map((scope) => ({ aspect: c.aspect, scope })))
   const perm = classPermission(status?.edit_scope, className)
-  const seaDimensions = className ? seaScopes.filter((d) => canEdit(perm, 'sea', d)) : []
+  const entryCells = className ? entryColumns.filter((c) => canEdit(perm, c.aspect, c.scope)) : []
   const es = status?.edit_scope
-  const editsSeaSomewhere = !!es && (es.all || Object.values(es.classes).some((c) => c.homeroom || c.scopes.some((x) => x.aspect === 'sea')))
-  const seaMode = seaWanted && seaDimensions.length > 0
+  const fillsSomewhere = !!es && (es.all || Object.values(es.classes).some((c) => c.homeroom || c.scopes.some((x) => x.aspect !== 'akademik')))
+  const entryMode = entryWanted && entryCells.length > 0
   // Selama mengisi, abaikan filter dan kelompok status: isian mengubah Overall sehingga baris bisa pindah atau hilang.
-  const effectiveStatus = seaMode ? '' : statusParam
+  const effectiveStatus = entryMode ? '' : statusParam
   const effectiveGroup: GroupBy =
-    groupParam === 'class' || groupParam === 'grade' || (groupParam === 'status' && !seaMode) ? groupParam : 'none'
+    groupParam === 'class' || groupParam === 'grade' || (groupParam === 'status' && !entryMode) ? groupParam : 'none'
 
   const shown = useMemo(() => {
     const q = normName(query.trim())
@@ -168,13 +169,14 @@ export default function Progress() {
   const statusOptions = [{ value: '', label: 'Semua status' }, ...statusLevelIds.map((l) => ({ value: l, label: statusLabel[l] }))]
   const groupOptions = [
     { value: 'none', label: 'Tanpa pengelompokan' },
-    ...(seaMode ? [] : [{ value: 'status', label: 'Progress Status' }]),
+    ...(entryMode ? [] : [{ value: 'status', label: 'Progress Status' }]),
     { value: 'class', label: 'Kelas' },
     { value: 'grade', label: 'Grade' },
   ]
 
   const classStudents = students.filter((s) => s.class === className)
-  const seaDone = classStudents.filter((s) => seaScopes.every((d) => s.cells.some((c) => c.aspect === 'sea' && c.scope === d && c.status !== ''))).length
+  const seaEntry = entryCells.filter((c) => c.aspect === 'sea').map((c) => c.scope)
+  const seaDone = classStudents.filter((s) => seaEntry.every((d) => s.cells.some((c) => c.aspect === 'sea' && c.scope === d && c.status !== ''))).length
 
   if (!data.periods) {
     return (
@@ -306,13 +308,13 @@ export default function Progress() {
             <Select label="Grade" value={effectiveGrade} groups={[{ label: 'Grade', options: gradeOptions }]} onChange={(v) => setParam('grade', v)} />
             <Select label="Mapel/dimensi" value={effectiveSubject} groups={[{ label: 'Mapel/dimensi', options: subjectOptions }]} onChange={(v) => setParam('subject', v)} />
             <Select label="Pengelompokan" value={effectiveGroup} groups={[{ label: 'Pengelompokan', options: groupOptions }]} onChange={(v) => setParam('group', v === 'none' ? '' : v)} />
-            {seaDimensions.length > 0 && (
-              <Button type="button" variant={seaMode ? 'primary' : 'ghost'} aria-pressed={seaMode} onClick={() => setSeaWanted(!seaMode)}>
-                <PenLine className="h-4 w-4" aria-hidden /> Isi SEA
+            {entryCells.length > 0 && (
+              <Button type="button" variant={entryMode ? 'primary' : 'ghost'} aria-pressed={entryMode} onClick={() => setEntryWanted(!entryMode)}>
+                <PenLine className="h-4 w-4" aria-hidden /> Isi status
               </Button>
             )}
           </div>
-          {!className && editsSeaSomewhere && <p className="text-xs text-muted">Pilih satu kelas untuk mengisi SEA.</p>}
+          {!className && fillsSomewhere && <p className="text-xs text-muted">Pilih satu kelas untuk mengisi Diniyyah dan SEA.</p>}
 
           <div className="flex flex-col-reverse gap-4 xl:flex-row xl:items-start">
             <section className="min-w-0 flex-1 overflow-hidden rounded-xl border border-line bg-white" aria-label="Tabel Progress Status">
@@ -328,16 +330,22 @@ export default function Progress() {
                   highlight={effectiveSubject}
                   overallNote={frozen ? 'Belum ada data' : OVERALL_PENDING}
                   onOpen={setOpenStudent}
-                  sea={seaMode ? { periodKey: data.period, dimensions: seaDimensions, onAnnounce: announce } : null}
+                  entry={entryMode ? { periodKey: data.period, keys: entryCells.map((c) => `${c.aspect}|${c.scope}`), onAnnounce: announce } : null}
                 />
               )}
             </section>
-            {seaMode && (
-              <SeaPanel
+            {entryMode && (
+              <EntryPanel
                 key={className}
                 grade={gradeOf(className)}
-                dimensions={seaDimensions}
-                done={seaDone}
+                subjects={entryCells
+                  .filter((c) => c.aspect === 'diniyyah')
+                  .map(({ scope }) => ({
+                    scope,
+                    filled: classStudents.filter((s) => s.cells.some((c) => c.aspect === 'diniyyah' && c.scope === scope && c.status !== '')).length,
+                  }))}
+                dimensions={seaEntry}
+                seaDone={seaDone}
                 total={classStudents.length}
                 provisional={!!status?.provisional}
               />

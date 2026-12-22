@@ -1,7 +1,8 @@
 import { Fragment, useEffect, useRef } from 'react'
 import type { ProgressColumn, ProgressStudent, StatusCell } from '../lib/api'
 import { StatusBadge, SupportTierBadge } from './Recommendation'
-import { SeaSelect } from './SeaEntry'
+import { StatusSelect } from './StatusEntry'
+import { statusLabel } from '../lib/labels'
 
 export type ProgressGroup = { key: string; label: string; students: ProgressStudent[] }
 
@@ -25,7 +26,7 @@ export function ProgressTable({
   highlight,
   overallNote,
   onOpen,
-  sea,
+  entry,
 }: {
   columns: ProgressColumn[]
   groups: ProgressGroup[]
@@ -34,25 +35,25 @@ export function ProgressTable({
   // Keterangan untuk Overall yang kosong (mis. bulan belum dibekukan).
   overallNote: string
   onOpen: (id: number) => void
-  // Mode Isi SEA: dimensi yang boleh diubah menjadi dropdown.
-  sea: { periodKey: string; dimensions: string[]; onAnnounce: (msg: string, kind?: 'status' | 'alert') => void } | null
+  // Mode Isi status: kolom ("aspek|mapel") yang boleh diubah menjadi dropdown.
+  entry: { periodKey: string; keys: string[]; onAnnounce: (msg: string, kind?: 'status' | 'alert') => void } | null
 }) {
   const flat = columns.flatMap((c) => c.scopes.map((scope, i) => ({ aspect: c.aspect, scope, key: `${c.aspect}|${scope}`, first: i === 0 })))
   const width = flat.length + 4
   const tone = (key: string) => (!highlight ? '' : key === highlight ? 'bg-navy-50' : 'opacity-40')
 
-  // Saat mode Isi SEA dibuka, geser tabel supaya kolom SEA terlihat di samping kolom Murid yang tetap.
+  // Saat mode Isi status dibuka, geser tabel supaya kolom pertama yang bisa diisi terlihat di samping kolom Murid yang tetap.
   const scroller = useRef<HTMLDivElement>(null)
   const murid = useRef<HTMLTableCellElement>(null)
-  const seaHead = useRef<HTMLTableCellElement>(null)
-  const seaOn = !!sea
+  const entryHead = useRef<HTMLTableCellElement>(null)
+  const firstEntry = entry ? flat.find((c) => entry.keys.includes(c.key))?.key : undefined
   useEffect(() => {
-    if (!seaOn || !scroller.current || !seaHead.current || !murid.current) return
-    scroller.current.scrollLeft = seaHead.current.offsetLeft - murid.current.offsetWidth
-  }, [seaOn])
+    if (!firstEntry || !scroller.current || !entryHead.current || !murid.current) return
+    scroller.current.scrollLeft = entryHead.current.offsetLeft - murid.current.offsetWidth
+  }, [firstEntry])
 
-  const editedMark = (
-    <span title="Dikoreksi guru">
+  const editedMark = (cell: StatusCell) => (
+    <span title={cell.system ? `Dikoreksi guru · status otomatis: ${statusLabel[cell.system]}` : 'Diisi guru'}>
       <span aria-hidden className="block h-1.5 w-1.5 rounded-full bg-navy-700" />
       <span className="sr-only">koreksi</span>
     </span>
@@ -67,11 +68,11 @@ export function ProgressTable({
         </span>
       )
     }
-    if (sea && col.aspect === 'sea' && sea.dimensions.includes(col.scope)) {
+    if (entry?.keys.includes(col.key)) {
       return (
         <span className="inline-flex items-center gap-1">
-          <SeaSelect studentId={s.id} studentName={s.name} periodKey={sea.periodKey} cell={cell} onAnnounce={sea.onAnnounce} />
-          {cell.edited && editedMark}
+          <StatusSelect studentId={s.id} studentName={s.name} periodKey={entry.periodKey} cell={cell} onAnnounce={entry.onAnnounce} />
+          {cell.edited && editedMark(cell)}
         </span>
       )
     }
@@ -85,7 +86,7 @@ export function ProgressTable({
         ) : (
           <StatusBadge level={cell.status} />
         )}
-        {cell.edited && editedMark}
+        {cell.edited && editedMark(cell)}
       </span>
     )
   }
@@ -103,7 +104,7 @@ export function ProgressTable({
               Kelas
             </th>
             {columns.map((c) => (
-              <th key={c.aspect} ref={c.aspect === 'sea' ? seaHead : undefined} scope="colgroup" colSpan={c.scopes.length} className="border-l border-line px-2 py-1.5 text-center">
+              <th key={c.aspect} scope="colgroup" colSpan={c.scopes.length} className="border-l border-line px-2 py-1.5 text-center">
                 {aspectLabel[c.aspect]}
               </th>
             ))}
@@ -116,7 +117,7 @@ export function ProgressTable({
           </tr>
           <tr className="border-b border-line">
             {flat.map((col) => (
-              <th key={col.key} scope="col" title={col.scope} className={`px-2 py-1.5 font-semibold ${col.first ? 'border-l border-line' : ''} ${tone(col.key)}`}>
+              <th key={col.key} ref={col.key === firstEntry ? entryHead : undefined} scope="col" title={col.scope} className={`px-2 py-1.5 font-semibold ${col.first ? 'border-l border-line' : ''} ${tone(col.key)}`}>
                 {shortScope[col.scope] ? (
                   <>
                     <span aria-hidden>{shortScope[col.scope]}</span>
