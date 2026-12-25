@@ -6,9 +6,13 @@ import { Badge, inputClass } from './ui'
 const sourceLabel = { skolu: 'Skolu', gk: 'Guru Kreator' }
 
 function classText(c: TeacherItem['classes'][number]) {
-  const roles = [...(c.homeroom ? ['wali kelas'] : []), ...c.subjects]
-  return `${c.name} (${roles.join(', ')})`
+  return `${c.name} (${c.subjects.join(', ')})`
 }
+
+const homerooms = (t: TeacherItem) => t.classes.filter((c) => c.homeroom)
+
+// Teks yang dicari: nama, dan untuk wali kelas juga "wali kelas <nama kelas>".
+const searchText = (t: TeacherItem) => [t.name, ...homerooms(t).map((c) => `wali kelas ${c.name}`)].map(normName).join('|')
 
 // Pemilih data guru untuk satu akun. Boleh lebih dari satu: guru yang sama bisa tercatat terpisah di Skolu dan GK.
 export function TeacherPicker({
@@ -33,7 +37,7 @@ export function TeacherPicker({
   const [first] = useState(selected)
   const q = normName(query.trim())
   const shown = teachers
-    .filter((t) => !q || normName(t.name).includes(q) || String(t.id) === q)
+    .filter((t) => !q || searchText(t).includes(q) || String(t.id) === q)
     .sort((a, b) => Number(first.includes(b.id)) - Number(first.includes(a.id)))
   const toggle = (id: number) => onChange(selected.includes(id) ? selected.filter((x) => x !== id) : [...selected, id])
 
@@ -44,7 +48,7 @@ export function TeacherPicker({
       <input
         type="search"
         aria-label="Cari guru"
-        placeholder="Cari nama atau ID guru"
+        placeholder="Cari nama, ID, atau “wali kelas”"
         value={query}
         onChange={(e) => setQuery(e.target.value)}
         onKeyDown={(e) => e.key === 'Enter' && e.preventDefault()}
@@ -54,6 +58,7 @@ export function TeacherPicker({
         {shown.length === 0 && <li className="px-3 py-3 text-sm text-muted">{teachers.length === 0 ? 'Belum ada data guru dari sinkronisasi.' : 'Tidak ada guru yang cocok.'}</li>}
         {shown.map((t) => {
           const taken = t.user_id != null && t.user_id !== userId
+          const taught = t.classes.filter((c) => c.subjects.length > 0)
           const outside = unit ? t.classes.filter((c) => c.unit !== unit) : []
           return (
             <li key={t.id}>
@@ -66,7 +71,13 @@ export function TeacherPicker({
                       <Badge>{sourceLabel[s]}</Badge>
                     </span>
                   ))}
-                  <span className="block text-xs text-muted">{t.classes.length > 0 ? t.classes.map(classText).join(' · ') : 'Belum ada kelas'}</span>
+                  {homerooms(t).map((c) => (
+                    <span key={c.name} className="mr-1">
+                      <Badge tone="ok">Wali kelas {c.name}</Badge>
+                    </span>
+                  ))}
+                  {taught.length > 0 && <span className="block text-xs text-muted">{taught.map(classText).join(' · ')}</span>}
+                  {t.classes.length === 0 && <span className="block text-xs text-muted">Belum ada kelas</span>}
                   {taken && <span className="block text-xs font-semibold text-warn">Sudah dipetakan ke {ownerEmail(t.user_id!)}</span>}
                   {outside.length > 0 && (
                     <span className="block text-xs font-semibold text-warn">Di luar unit {unit}, tidak masuk cakupan: {outside.map((c) => c.name).join(', ')}</span>
