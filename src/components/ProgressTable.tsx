@@ -36,7 +36,8 @@ export function ProgressTable({
   overallNote: string
   onOpen: (id: number) => void
   // Mode Isi status: kolom ("aspek|mapel") yang boleh diubah menjadi dropdown.
-  entry: { periodKey: string; keys: string[]; onAnnounce: (msg: string, kind?: 'status' | 'alert') => void } | null
+  // startAspect: aspek yang digeser ke tampilan saat mode dibuka (kosong = kolom pertama yang bisa diisi).
+  entry: { periodKey: string; keys: string[]; startAspect: string; onAnnounce: (msg: string, kind?: 'status' | 'alert') => void } | null
 }) {
   const flat = columns.flatMap((c) => c.scopes.map((scope, i) => ({ aspect: c.aspect, scope, key: `${c.aspect}|${scope}`, first: i === 0 })))
   const width = flat.length + 4
@@ -46,7 +47,7 @@ export function ProgressTable({
   const scroller = useRef<HTMLDivElement>(null)
   const murid = useRef<HTMLTableCellElement>(null)
   const entryHead = useRef<HTMLTableCellElement>(null)
-  const firstEntry = entry ? flat.find((c) => entry.keys.includes(c.key))?.key : undefined
+  const firstEntry = entry ? flat.find((c) => entry.keys.includes(c.key) && (!entry.startAspect || c.aspect === entry.startAspect))?.key : undefined
   useEffect(() => {
     if (!firstEntry || !scroller.current || !entryHead.current || !murid.current) return
     scroller.current.scrollLeft = entryHead.current.offsetLeft - murid.current.offsetWidth
@@ -79,10 +80,16 @@ export function ProgressTable({
     return (
       <span className="inline-flex items-center gap-1">
         {cell.status === '' ? (
-          <span className="text-muted" title="Belum ada data">
-            <span aria-hidden>–</span>
-            <span className="sr-only">Belum ada data</span>
-          </span>
+          col.aspect === 'sea' ? (
+            <span className="text-xs text-muted" title="Dinilai manual oleh guru">
+              Belum diisi
+            </span>
+          ) : (
+            <span className="text-muted" title="Belum ada data">
+              <span aria-hidden>–</span>
+              <span className="sr-only">Belum ada data</span>
+            </span>
+          )
         ) : (
           <StatusBadge level={cell.status} />
         )}
@@ -166,7 +173,21 @@ export function ProgressTable({
                     )}
                   </td>
                   <td className="border-l border-line px-2 py-2">
-                    {s.support_tier ? <SupportTierBadge tier={s.support_tier} compact /> : <span className="text-muted">–</span>}
+                    {s.support_tier ? (
+                      <SupportTierBadge tier={s.support_tier} compact />
+                    ) : s.needs_support && s.cells.some((c) => c.status === 'needs_attention') ? (
+                      <button
+                        onClick={() => onOpen(s.id)}
+                        className="rounded bg-warn-bg px-1.5 py-0.5 text-xs font-semibold text-warn hover:underline focus-visible:outline-2 focus-visible:outline-navy-700"
+                      >
+                        Belum diisi<span className="sr-only">: Support Tier {s.name}</span>
+                      </button>
+                    ) : (
+                      <span className="text-muted" title="Hanya untuk murid dengan Overall Needs Attention">
+                        <span aria-hidden>–</span>
+                        <span className="sr-only">Tidak perlu Support Tier</span>
+                      </span>
+                    )}
                   </td>
                 </tr>
               ))}

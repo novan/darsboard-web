@@ -75,15 +75,27 @@ function canEdit(perm: ReturnType<typeof classPermission>, aspect: string, scope
   return perm.all || perm.homeroom || perm.scopes.some((x) => x.aspect === aspect && x.scope === scope)
 }
 
+// Kelas tempat aktor (bukan manajemen) boleh mengisi minimal satu mapel Diniyyah atau dimensi SEA.
+function fillableClasses(es: EditScope | undefined): string[] {
+  return Object.entries(es?.classes ?? {})
+    .filter(([, c]) => c.homeroom || c.scopes.some((x) => x.aspect !== 'akademik'))
+    .map(([name]) => name)
+}
+
 export default function Progress() {
   const data = useLoaderData<typeof loader>()
   const loading = useNavigation().state === 'loading'
   useAutoRefresh()
   const [params, setParams] = useSearchParams()
   const [query, setQuery] = useState('')
-  const [className, setClassName] = useState('')
+  // Guru yang hanya mengisi satu kelas langsung melihat kelas itu.
+  const [className, setClassName] = useState(() => {
+    const mine = fillableClasses(data.status?.edit_scope)
+    return mine.length === 1 && data.status?.students.some((s) => s.class === mine[0]) ? mine[0] : ''
+  })
   const [openStudent, setOpenStudent] = useState<number | null>(null)
   const [entryWanted, setEntryWanted] = useState(false)
+  const [entryStart, setEntryStart] = useState('')
   // Satu live region persisten untuk menyimpan/tersimpan (U7). Kegagalan dikumpulkan terpisah sampai ditutup, supaya
   // tidak tertimpa oleh simpanan berikutnya yang berhasil.
   const [live, setLive] = useState('')
@@ -127,7 +139,7 @@ export default function Progress() {
   const perm = classPermission(status?.edit_scope, className)
   const entryCells = className ? entryColumns.filter((c) => canEdit(perm, c.aspect, c.scope)) : []
   const es = status?.edit_scope
-  const fillsSomewhere = !!es && (es.all || Object.values(es.classes).some((c) => c.homeroom || c.scopes.some((x) => x.aspect !== 'akademik')))
+  const fillsSomewhere = !!es && (es.all || fillableClasses(es).length > 0)
   const entryMode = entryWanted && entryCells.length > 0
   // Selama mengisi, abaikan filter dan kelompok status: isian mengubah Overall sehingga baris bisa pindah atau hilang.
   const effectiveStatus = entryMode ? '' : statusParam
@@ -175,8 +187,27 @@ export default function Progress() {
   ]
 
   const classStudents = students.filter((s) => s.class === className)
+  const seaScopes = columns.find((c) => c.aspect === 'sea')?.scopes ?? []
+  const seaFilled = (s: ProgressStudent, dims: string[]) => dims.every((d) => s.cells.some((c) => c.aspect === 'sea' && c.scope === d && c.status !== ''))
   const seaEntry = entryCells.filter((c) => c.aspect === 'sea').map((c) => c.scope)
-  const seaDone = classStudents.filter((s) => seaEntry.every((d) => s.cells.some((c) => c.aspect === 'sea' && c.scope === d && c.status !== ''))).length
+  const seaDone = classStudents.filter((s) => seaFilled(s, seaEntry)).length
+  // SEA selalu manual: per kelas yang boleh diisi aktor, berapa murid yang semua dimensinya (yang boleh ia isi) terisi.
+  const seaClasses = classOptions
+    .filter((o) => o.value)
+    .map(({ value: name }) => {
+      const p = classPermission(es, name)
+      const dims = seaScopes.filter((d) => canEdit(p, 'sea', d))
+      const inClass = students.filter((s) => s.class === name)
+      return { name, dims, total: inClass.length, done: inClass.filter((s) => seaFilled(s, dims)).length }
+    })
+    .filter((c) => c.dims.length > 0)
+  const openSea = (name: string) => {
+    setClassName(name)
+    setQuery('')
+    if (effectiveGrade) setParam('grade', '')
+    setEntryStart('sea')
+    setEntryWanted(true)
+  }
 
   if (!data.periods) {
     return (
@@ -309,12 +340,16 @@ export default function Progress() {
             <Select label="Mapel/dimensi" value={effectiveSubject} groups={[{ label: 'Mapel/dimensi', options: subjectOptions }]} onChange={(v) => setParam('subject', v)} />
             <Select label="Pengelompokan" value={effectiveGroup} groups={[{ label: 'Pengelompokan', options: groupOptions }]} onChange={(v) => setParam('group', v === 'none' ? '' : v)} />
             {entryCells.length > 0 && (
-              <Button type="button" variant={entryMode ? 'primary' : 'ghost'} aria-pressed={entryMode} onClick={() => setEntryWanted(!entryMode)}>
+              <Button type="button" variant={entryMode ? 'primary' : 'ghost'} aria-pressed={entryMode} onClick={() => {
+                  setEntryStart('')
+                  setEntryWanted(!entryMode)
+                }}>
                 <PenLine className="h-4 w-4" aria-hidden /> Isi status
               </Button>
             )}
           </div>
           {!className && fillsSomewhere && <p className="text-xs text-muted">Pilih satu kelas untuk mengisi Diniyyah dan SEA.</p>}
+          {!entryMode && seaClasses.length > 0 && <SeaPrompt classes={seaClasses} period={selectedPeriod?.label ?? data.period} onOpen={openSea} />}
 
           <div className="flex flex-col-reverse gap-4 xl:flex-row xl:items-start">
             <section className="min-w-0 flex-1 overflow-hidden rounded-xl border border-line bg-white" aria-label="Tabel Progress Status">
@@ -330,7 +365,7 @@ export default function Progress() {
                   highlight={effectiveSubject}
                   overallNote={frozen ? 'Belum ada data' : OVERALL_PENDING}
                   onOpen={setOpenStudent}
-                  entry={entryMode ? { periodKey: data.period, keys: entryCells.map((c) => `${c.aspect}|${c.scope}`), onAnnounce: announce } : null}
+                  entry={entryMode ? { periodKey: data.period, keys: entryCells.map((c) => `${c.aspect}|${c.scope}`), startAspect: entryStart, onAnnounce: announce } : null}
                 />
               )}
             </section>
@@ -365,11 +400,50 @@ export default function Progress() {
           editScope={status?.edit_scope}
           period={data.period}
           provisional={!!status?.provisional}
+          supportPeriod={data.periods.periods.find((p) => p.key === status?.support_period)?.label ?? status?.support_period ?? ''}
           onAnnounce={announce}
           onClose={() => setOpenStudent(null)}
         />
       )}
     </div>
+  )
+}
+
+// Pengingat isian SEA: SEA tidak punya status otomatis, jadi tiap dimensi harus dipilih guru.
+function SeaPrompt({
+  classes,
+  period,
+  onOpen,
+}: {
+  classes: { name: string; dims: string[]; total: number; done: number }[]
+  period: string
+  onOpen: (className: string) => void
+}) {
+  const open = classes.filter((c) => c.done < c.total)
+  const onlyOne = classes.every((c) => c.dims.length === 1) ? classes[0].dims[0] : ''
+  return (
+    <section aria-label="Isian SEA" className="rounded-xl border border-line bg-white px-4 py-3 text-sm">
+      <h3 className="font-extrabold text-navy-900">
+        {open.length > 0 ? `Social-Emotional-Adab ${period} belum lengkap` : `Social-Emotional-Adab ${period} sudah lengkap`}
+      </h3>
+      <p className="text-muted">
+        SEA dinilai guru dari rubrik, tidak dihitung otomatis. Pilih status {onlyOne || 'tiap dimensi'} untuk setiap murid.
+      </p>
+      {open.length > 0 && (
+        <ul className="mt-2 flex flex-wrap gap-2">
+          {open.map((c) => (
+            <li key={c.name}>
+              <Button type="button" variant="ghost" onClick={() => onOpen(c.name)}>
+                <PenLine className="h-4 w-4" aria-hidden /> Isi {c.name}
+                <span className="font-normal text-muted">
+                  {c.done} dari {c.total} murid
+                </span>
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   )
 }
 
@@ -386,7 +460,7 @@ function FreezeButton({ period, label, onAnnounce }: { period: string; label: st
     if (fetcher.data && !fetcher.data.error) onAnnounce(`Snapshot ${label} dibekukan.`)
   }, [fetcher.data, label, onAnnounce])
   const freeze = () => {
-    if (!window.confirm(`Bekukan snapshot ${label}? Status sistem bulan ini akan dikunci dan Tier 2 otomatis dibuka.`)) return
+    if (!window.confirm(`Bekukan snapshot ${label}? Status sistem bulan ini akan dikunci dan Tier 2 dibuka otomatis untuk murid dengan Overall Needs Attention.`)) return
     fetcher.submit({ period_key: period }, { method: 'post', action: '/api/progress/snapshots/freeze', encType: 'application/json' })
   }
   return (
@@ -411,6 +485,7 @@ function StudentDetail({
   editScope,
   period,
   provisional,
+  supportPeriod,
   onAnnounce,
   onClose,
 }: {
@@ -420,6 +495,8 @@ function StudentDetail({
   editScope?: EditScope
   period: string
   provisional: boolean
+  // Label bulan snapshot yang menentukan syarat Support Tier; kosong bila belum ada snapshot.
+  supportPeriod: string
   onAnnounce: (msg: string, kind?: 'status' | 'alert') => void
   onClose: () => void
 }) {
@@ -438,7 +515,6 @@ function StudentDetail({
   const ivLoad = useLoad<{ interventions: ProgressIntervention[] }>(`/api/progress/interventions?student_id=${id}&r=${reload}`, { keepPrevious: true })
   const histLoad = useLoad<{ history: ProgressHistoryItem[] }>(`/api/progress/history?student_id=${id}&r=${reload}`, { keepPrevious: true })
   const openInterventions = (ivLoad.state === 'ok' ? ivLoad.data.interventions : []).filter((i) => !i.closed_at)
-  const allInterventions = ivLoad.state === 'ok' ? ivLoad.data.interventions : []
   // Fokus pindah ke drawer saat dibuka (kembali ke pembuka saat ditutup); Escape menutup.
   const closeRef = useRef<HTMLButtonElement>(null)
   useEffect(() => {
@@ -461,11 +537,16 @@ function StudentDetail({
   }
 
   const cells = progress?.cells ?? []
-  // Status Needs Attention (Akademik/Diniyyah) tanpa intervensi terbuka: tawarkan buat intervensi (mis. bulan berjalan).
+  // Support Tier hanya untuk murid dengan Overall Needs Attention: tawarkan intervensi untuk mapel/dimensi Needs Attention
+  // yang belum punya intervensi terbuka.
+  const needsSupport = !!progress?.needs_support
   const needsAttentionCells = cells.filter(
-    (c) => (c.aspect === 'akademik' || c.aspect === 'diniyyah') && c.status === 'needs_attention' && !openInterventions.some((i) => i.aspect === c.aspect && i.scope === c.scope),
+    (c) => needsSupport && ivLoad.state === 'ok' && c.status === 'needs_attention' && !openInterventions.some((i) => i.aspect === c.aspect && i.scope === c.scope),
   )
-  const [createFor, setCreateFor] = useState<string>(needsAttentionCells.length > 0 ? `${needsAttentionCells[0].aspect}|${needsAttentionCells[0].scope}` : '')
+  const [picked, setPicked] = useState('')
+  const createKeys = needsAttentionCells.map((c) => `${c.aspect}|${c.scope}`)
+  const firstWritable = needsAttentionCells.find((c) => cellAllow(c.aspect, c.scope).ok) ?? needsAttentionCells[0]
+  const createFor = createKeys.includes(picked) ? picked : firstWritable ? `${firstWritable.aspect}|${firstWritable.scope}` : ''
 
   return (
     <>
@@ -530,8 +611,18 @@ function StudentDetail({
             <section className="flex flex-col gap-2">
               <h3 className="text-xs font-bold uppercase tracking-wide text-muted">Support Tier & intervensi</h3>
               {ivLoad.state === 'error' && <p className="text-xs text-danger">Gagal memuat intervensi.</p>}
-              {ivLoad.state === 'ok' && allInterventions.length === 0 && createFor === '' && (
-                <p className="text-xs text-muted">Belum ada intervensi. Murid ini belum punya status Needs Attention pada Akademik/Diniyyah.</p>
+              {ivLoad.state === 'ok' && !needsSupport && (
+                <p className="text-xs text-muted">
+                  {supportPeriod
+                    ? `Support Tier hanya diisi untuk murid dengan Overall Needs Attention. Overall murid ini dari semua mapel dan dimensi pada snapshot ${supportPeriod} bukan Needs Attention.`
+                    : 'Support Tier hanya diisi untuk murid dengan Overall Needs Attention. Overall ditetapkan saat snapshot bulanan dibekukan, dan belum ada snapshot.'}
+                  {openInterventions.length > 0 && ' Intervensi yang masih terbuka di bawah bisa ditutup.'}
+                </p>
+              )}
+              {ivLoad.state === 'ok' && needsSupport && openInterventions.length === 0 && createFor === '' && (
+                <p className="text-xs text-muted">
+                  Overall Needs Attention pada snapshot {supportPeriod}. Buka bulan itu untuk memilih mapel atau dimensi yang perlu intervensi.
+                </p>
               )}
               {openInterventions.map((iv) => {
                 const allow = cellAllow(iv.aspect, iv.scope)
@@ -551,14 +642,14 @@ function StudentDetail({
               })}
               {needsAttentionCells.length > 0 && (
                 <div className="flex flex-col gap-2 rounded-lg border border-line p-3">
-                  <p className="text-xs text-muted">Status Needs Attention tanpa intervensi terbuka:</p>
+                  <p className="text-xs text-muted">Overall Needs Attention pada snapshot {supportPeriod}. Pilih mapel atau dimensi yang perlu intervensi:</p>
                   <div className="flex flex-wrap gap-2">
                     {needsAttentionCells.map((c) => {
                       const key = `${c.aspect}|${c.scope}`
                       const allow = cellAllow(c.aspect, c.scope)
                       return (
                         <label key={key} className="inline-flex items-center gap-1 text-xs font-semibold">
-                          <input type="radio" name="createFor" checked={createFor === key} onChange={() => setCreateFor(key)} disabled={!allow.ok} />
+                          <input type="radio" name="createFor" checked={createFor === key} onChange={() => setPicked(key)} disabled={!allow.ok} />
                           {c.scope}
                           {!allow.ok && <span className="font-normal text-muted">({allow.reason})</span>}
                         </label>

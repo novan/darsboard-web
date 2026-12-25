@@ -311,6 +311,8 @@ export type ProgressStudent = {
   overall: StatusLevel
   assessed: number
   support_tier?: SupportTier
+  // Overall (semua mapel/dimensi) pada snapshot terbaru Needs Attention: syarat Support Tier.
+  needs_support?: boolean
   no_longer_needed?: boolean
   closed?: boolean
 }
@@ -335,6 +337,8 @@ export type ProgressStatusResponse = {
   dimensions: string[]
   edit_scope?: EditScope
   columns: ProgressColumn[]
+  // Bulan snapshot yang menjadi dasar needs_support; kosong bila belum ada snapshot.
+  support_period?: string
   // Hanya manajemen: bulan sudah selesai dan belum punya snapshot.
   freezable?: boolean
 }
