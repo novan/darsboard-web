@@ -33,6 +33,7 @@ export function EntryPanel({
   grade,
   subjects,
   dimensions,
+  seaTotal,
   seaDone,
   total,
   provisional,
@@ -42,6 +43,8 @@ export function EntryPanel({
   subjects: { scope: string; filled: number }[]
   // Dimensi SEA yang boleh diisi aktor di kelas ini, dan jumlah murid yang semua dimensi itu sudah terisi.
   dimensions: string[]
+  // Jumlah semua dimensi SEA, termasuk yang hanya diisi wali kelas.
+  seaTotal: number
   seaDone: number
   total: number
   provisional: boolean
@@ -66,12 +69,12 @@ export function EntryPanel({
         </section>
       )}
       <p className="text-muted">Salah pilih? Buka lagi pilihannya, lalu pilih yang bertanda ↺ untuk membatalkan isian.</p>
-      {dimensions.length > 0 && <SeaGuide grade={grade} dimensions={dimensions} done={seaDone} total={total} />}
+      {dimensions.length > 0 && <SeaGuide grade={grade} dimensions={dimensions} partial={dimensions.length < seaTotal} done={seaDone} total={total} />}
     </aside>
   )
 }
 
-function SeaGuide({ grade, dimensions, done, total }: { grade: string; dimensions: string[]; done: number; total: number }) {
+function SeaGuide({ grade, dimensions, partial, done, total }: { grade: string; dimensions: string[]; partial: boolean; done: number; total: number }) {
   const ind = useLoad<IndicatorsResponse>(indicatorsPath(grade))
   const levels = ind.state === 'ok' ? ind.data.levels : undefined
   return (
@@ -80,6 +83,7 @@ function SeaGuide({ grade, dimensions, done, total }: { grade: string; dimension
       <p role="status" className="text-sm font-extrabold text-navy-900">
         {done} dari {total} murid sudah dinilai {dimensions.length === 1 ? dimensions[0] : 'SEA'}
       </p>
+      {partial && <p className="text-muted">Dimensi SEA lainnya diisi wali kelas.</p>}
       <h4 className="font-bold text-muted">Referensi indikator · grade {grade}</h4>
       {ind.state === 'loading' && <p className="text-muted">Memuat referensi…</p>}
       {ind.state === 'error' && <p className="text-muted">Referensi indikator belum tersedia.</p>}

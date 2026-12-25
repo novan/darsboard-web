@@ -380,6 +380,7 @@ export default function Progress() {
                     filled: classStudents.filter((s) => s.cells.some((c) => c.aspect === 'diniyyah' && c.scope === scope && c.status !== '')).length,
                   }))}
                 dimensions={seaEntry}
+                seaTotal={seaScopes.length}
                 seaDone={seaDone}
                 total={classStudents.length}
                 provisional={!!status?.provisional}
@@ -532,6 +533,7 @@ function StudentDetail({
 
   const cellAllow = (aspect: string, scope: string) => {
     if (canEdit(perm, aspect, scope)) return { ok: true, reason: '' }
+    if (aspect === 'sea') return { ok: false, reason: scope === 'Adab' ? 'Diisi wali kelas atau guru Diniyyah.' : 'Diisi wali kelas.' }
     if (perm.scopes.length === 0) return { ok: false, reason: 'Anda tidak mengajar murid ini.' }
     return { ok: false, reason: 'Bukan mapel yang Anda ajar di kelas ini.' }
   }

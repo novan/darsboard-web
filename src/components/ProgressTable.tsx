@@ -82,7 +82,8 @@ export function ProgressTable({
         {cell.status === '' ? (
           col.aspect === 'sea' ? (
             <span className="text-xs text-muted" title="Dinilai manual oleh guru">
-              Belum diisi
+              {/* Mode Isi status: kolom SEA yang terkunci bagi aktor ini adalah tugas wali kelas. */}
+              {entry ? 'Diisi wali kelas' : 'Belum diisi'}
             </span>
           ) : (
             <span className="text-muted" title="Belum ada data">
